@@ -201,6 +201,11 @@ def main(): Void = {
             ("orrery.view.camera", "src/view/camera.sdr"),
             ("orrery.view.audio", "src/view/audio.sdr"),
             ("orrery.view.viewport", "src/view/viewport.sdr"),
+            ("orrery.view.input", "src/view/input.sdr"),
+            ("orrery.view.hud_model", "src/view/hud_model.sdr"),
+            ("orrery.view.gpu", "src/view/gpu.sdr"),
+            ("roguelike.kernel", "examples/roguelike/src/kernel.sdr"),
+            ("roguelike.game", "examples/roguelike/src/game.sdr"),
         ];
         let pc = cell paths;
         while (true) {

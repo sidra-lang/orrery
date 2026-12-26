@@ -1,0 +1,42 @@
+name = "roguelike"
+version = "0.1.0"
+src_dir = "../src"
+entry = "../src/native_main.sdr"
+
+[lints]
+effect-l3 = "deny"
+effect-accidental-l3 = "deny"
+
+[deps]
+orrery = { path = "../../.." }
+three = { path = "../../../../three.sdr" }
+carafe = { path = "carafe_core" }
+
+[target.native]
+owns_main = false
+exports = [
+  "orrery_native_init",
+  "orrery_native_resize",
+  "orrery_native_step",
+  "orrery_native_key_down",
+  "orrery_native_key_up",
+  "orrery_native_pointer_move",
+  "orrery_native_pointer_down",
+  "orrery_native_pointer_up",
+]
+
+[[target.native.when]]
+os = "macos"
+c_sources = ["../../../host/orrery_macos.m", "../../../host/audio_macos.m"]
+c_flags = ["-target", "arm64-apple-macosx14.0", "-fobjc-arc", "-O2", "-mmacosx-version-min=14.0"]
+link_flags = [
+  "-framework", "Cocoa",
+  "-framework", "Metal",
+  "-framework", "QuartzCore",
+  "-framework", "CoreText",
+  "-framework", "CoreGraphics",
+  "-framework", "ImageIO",
+  "-framework", "UniformTypeIdentifiers",
+  "-framework", "AVFoundation",
+  "-framework", "Foundation",
+]

@@ -1,0 +1,417 @@
+// Native macOS Apple Metal + Carafe HUD + AVAudioEngine Entrypoint (`examples/roguelike/src/native_main.sdr`).
+//
+// Modes:
+//   (no args)                      Open live 60 FPS interactive macOS Metal + Carafe HUD + AVAudioEngine window
+//   --shot <out.png> [options]     Render 4x MSAA Apple Metal + Carafe HUD Retina PNG offscreen
+//       --mode combat|upgrade|2d|argus  (default: combat)
+//       --seed <int>                    (default: 42)
+//       --width <int>                   (default: 1280)
+//       --height <int>                  (default: 720)
+//       --ticks <int>                   (default: 95)
+//   --software-shot <out.png>      Render headless Phase 2 deterministic software PNG combat frame
+//   --verify-replay                Verify real-time InputCapture -> headless sim WorldDigest equivalence
+//   --argus-demo                   Run autonomous multi-wave Argus critic loop & 16-way determinism check
+//   --http <port>                  Start live Argus HTTP/1.1 API serving the Roguelike World + `/frame.png`
+//   --mcp                          Start live stdio MCP JSON-RPC 2.0 server serving the Roguelike World
+
+use std.option.{Option, Some, None}
+use std.result.{Ok, Err}
+use std.str.{intToStr, parseInt}
+use std.bytes.bytesLen
+use std.codec.{VObj, (:=)}
+use sys.env.args
+use sys.fs.writeFileBytes
+use sys.io.eprintLn
+use sys.proc
+use three.host_metal.{MetalState, metalLayerHost, metalOffscreenHost, metalResize, metalSavePpm}
+use carafe.paint.FrameBuffers
+use orrery.sim.world.{World, worldTick, worldAliveCount, inputFrame, inputSystem}
+use orrery.argus.introspect.{
+    ArgusFrameData, ArgusHooks, valueToJson, argusGetFeelReport
+}
+use orrery.argus.server.{serveArgusHttp, runMcpStdioServer}
+use orrery.argus.runner.{verifyDeterminismParallel}
+use orrery.view.audio.{AudioHost, AudioEvent, headlessAudioHost}
+use orrery.view.viewport.renderedFramePngBase64
+use roguelike.kernel.{RL_PHASE_PLAYING, RL_PHASE_UPGRADE}
+use roguelike.game.{
+    RoguelikeGame, roguelikeNewHeadless, roguelikeWorld, roguelikePhase,
+    roguelikeWave, roguelikeKills, roguelikeScore, roguelikeUpgradesTaken,
+    roguelikeStepTick, roguelikeBotDecideFrame, roguelikeToggleCamera, roguelikeToggleDebug,
+    roguelikeDigest, roguelikeFeelReport, roguelikeAudioFeel, roguelikeRenderSoftwarePng
+}
+use roguelike.app.{
+    RoguelikeApp, rlAppCreate, rlAppResize, rlAppKeyDown, rlAppKeyUp,
+    rlAppPointerMove, rlAppPointerDown, rlAppPointerUp,
+    rlAppStepAndRender, rlAppStepExplicitFrame, rlAppVerifyReplayEquivalence, rlAppGame
+}
+
+// ============================================================================
+// Thin macOS Host Externs (`host/orrery_macos.m` + `host/audio_macos.m`)
+// ============================================================================
+
+extern "orrery_macos_run_window" def cMacosRunWindow(title: String, width: Int32, height: Int32): Int32
+
+extern "orrery_macos_composite_ppm_to_png" def cMacosCompositePpmToPng(
+    ppmPath: String, logicalW: Float, logicalH: Float, outPngPath: String
+): Int32
+
+extern "orrery_hud_measure_text" def cHudMeasureText(
+    text: String, familyId: Int32, sizePx: Float32, weight: Int32
+): Float32
+
+extern "orrery_hud_present" def cHudPresent(
+    ops: MutArray Int32, opCount: Int32,
+    f32s: MutArray Float32, f32Count: Int32,
+    i32s: MutArray Int32, i32Count: Int32,
+    strs: MutArray String, strCount: Int32
+): Void
+
+extern "orrery_audio_init" def cAudioInit(): Void
+extern "orrery_audio_set_master" def cAudioSetMaster(gain: Float): Void
+extern "orrery_audio_play_tone" def cAudioPlayTone(freqHz: Float, gain: Float, pan: Float, durationSec: Float): Void
+extern "orrery_audio_stop_all" def cAudioStopAll(): Void
+
+def gNativeApp: Cell (Option RoguelikeApp) = cell None
+def gMetalState: Cell (Option MetalState) = cell None
+
+def clipFreqAndDur(clip: String, pitch: Float): (Float, Float) =
+    if (clip == "slash") (520.0 * pitch, 0.06)
+    else if (clip == "dash") (340.0 * pitch, 0.08)
+    else if (clip == "hit") (240.0 * pitch, 0.05)
+    else if (clip == "player_hit") (150.0 * pitch, 0.12)
+    else if (clip == "enemy_die") (190.0 * pitch, 0.11)
+    else if (clip == "enemy_shot") (620.0 * pitch, 0.05)
+    else if (clip == "charge_warn") (280.0 * pitch, 0.14)
+    else if (clip == "wave_clear") (660.0 * pitch, 0.18)
+    else if (clip == "upgrade_pick") (820.0 * pitch, 0.15)
+    else (120.0 * pitch, 0.25)
+
+def makeMacosAudioHost(): AudioHost = {
+    cAudioInit();
+    AudioHost {
+        backendName: "macos-avaudio",
+        onPlay: (ev: AudioEvent) -> {
+            if (!ev.dropped && ev.effectiveGain > 0.0) {
+                let (hz, dur) = clipFreqAndDur(ev.clip, ev.pitch);
+                cAudioPlayTone(hz, ev.effectiveGain, ev.pan, dur)
+            }
+        },
+        onStopAll: () -> cAudioStopAll(),
+        onSetMaster: (v: Float) -> cAudioSetMaster(v),
+    }
+}
+
+def presentHudOpt(fbOpt: Option FrameBuffers): Void = match fbOpt {
+    Some(fb) -> cHudPresent(
+        fb.ops, intToI32(fb.opCount),
+        fb.f32s, intToI32(fb.f32Count),
+        fb.i32s, intToI32(fb.i32Count),
+        fb.strs, intToI32(fb.strCount)
+    ),
+    None -> (),
+}
+
+// ============================================================================
+// Exported Callbacks Driven by `host/orrery_macos.m` Interactive Window
+// ============================================================================
+
+pub def orrery_native_init(metalLayer: Ptr, cssW: Float, cssH: Float, scale: Float): Void = {
+    let pw = floatToInt(cssW * scale);
+    let ph = floatToInt(cssH * scale);
+    match metalLayerHost(metalLayer, pw, ph) {
+        None -> eprintLn("[orrery] Apple Metal device unavailable"),
+        Some((gpuHost, metalSt)) -> {
+            gMetalState <- Some(metalSt);
+            let app = rlAppCreate(
+                42, cssW, cssH, gpuHost, makeMacosAudioHost(),
+                Some((txt, fid, sz, wt) -> f32ToFloat(cHudMeasureText(txt, intToI32(fid), floatToF32(sz), intToI32(wt))))
+            );
+            gNativeApp <- Some(app);
+            presentHudOpt(rlAppStepAndRender(app, 0.0166667))
+        },
+    }
+}
+
+pub def orrery_native_resize(cssW: Float, cssH: Float, scale: Float): Void = {
+    match @gMetalState {
+        Some(st) -> metalResize(st, floatToInt(cssW * scale), floatToInt(cssH * scale)),
+        None -> (),
+    };
+    match @gNativeApp {
+        Some(app) -> rlAppResize(app, cssW, cssH),
+        None -> (),
+    }
+}
+
+pub def orrery_native_step(dtSec: Float): Void = match @gNativeApp {
+    Some(app) -> presentHudOpt(rlAppStepAndRender(app, dtSec)),
+    None -> (),
+}
+
+pub def orrery_native_key_down(key: String): Void = match @gNativeApp {
+    Some(app) -> rlAppKeyDown(app, key),
+    None -> (),
+}
+
+pub def orrery_native_key_up(key: String): Void = match @gNativeApp {
+    Some(app) -> rlAppKeyUp(app, key),
+    None -> (),
+}
+
+pub def orrery_native_pointer_move(x: Float, y: Float): Void = match @gNativeApp {
+    Some(app) -> rlAppPointerMove(app, x, y),
+    None -> (),
+}
+
+pub def orrery_native_pointer_down(x: Float, y: Float, btn: Int32): Void = match @gNativeApp {
+    Some(app) -> rlAppPointerDown(app, x, y, i32ToInt(btn)),
+    None -> (),
+}
+
+pub def orrery_native_pointer_up(x: Float, y: Float, btn: Int32): Void = match @gNativeApp {
+    Some(app) -> rlAppPointerUp(app, x, y, i32ToInt(btn)),
+    None -> (),
+}
+
+// ============================================================================
+// Offscreen Apple Metal 4x MSAA + Carafe HUD Retina PNG Shot
+// ============================================================================
+
+def runMetalShot(outPath: String, mode: String, seed: Int, width: Int, height: Int, ticks: Int): Void = {
+    let pw = width * 2;
+    let ph = height * 2;
+    match metalOffscreenHost(pw, ph) {
+        None -> {
+            eprintLn("[orrery] Metal device unavailable for offscreen shot");
+            sys.proc.exit(1)
+        },
+        Some((gpuHost, metalSt)) -> {
+            let app = rlAppCreate(
+                seed, intToFloat(width), intToFloat(height), gpuHost, headlessAudioHost(),
+                Some((txt, fid, sz, wt) -> f32ToFloat(cHudMeasureText(txt, intToI32(fid), floatToF32(sz), intToI32(wt))))
+            );
+            let game = rlAppGame(app);
+            if (mode == "2d") {
+                let _ = roguelikeToggleCamera(game); ()
+            } else if (mode == "argus") {
+                let _ = roguelikeToggleDebug(game); ()
+            };
+
+            let stepN = if (mode == "upgrade") 900
+                        else if (mode == "wave2") 900
+                        else ticks;
+            let i = cell 0;
+            let lastFb: Cell (Option FrameBuffers) = cell None;
+            let wave2Ticks = cell 0;
+            while (@i < stepN) {
+                if (mode == "upgrade" && roguelikePhase(game) == RL_PHASE_UPGRADE) {
+                    // Render one final frame while the 3-choice Carafe upgrade modal is open!
+                    lastFb <- rlAppStepExplicitFrame(app, inputFrame(worldTick(roguelikeWorld(game)), Nil));
+                    break
+                };
+                let f = roguelikeBotDecideFrame(game);
+                lastFb <- rlAppStepExplicitFrame(app, f);
+                if (mode == "wave2" && roguelikeWave(game) >= 2) {
+                    wave2Ticks <- @wave2Ticks + 1;
+                    // Capture mid-combat in Wave 2 (Chaser + Ranger + Charger + active slash/bolts!)
+                    if (@wave2Ticks >= 38) break
+                };
+                i <- @i + 1
+            };
+            presentHudOpt(@lastFb);
+
+            let tmpPpm = outPath + ".tmp.ppm";
+            if (!metalSavePpm(metalSt, tmpPpm)) {
+                eprintLn("[orrery] failed writing Metal PPM: " + tmpPpm);
+                sys.proc.exit(1)
+            };
+            let ok = cMacosCompositePpmToPng(tmpPpm, intToFloat(width), intToFloat(height), outPath);
+            if (ok == 0i32) {
+                eprintLn("[orrery] failed compositing Metal + Carafe HUD PNG: " + outPath);
+                sys.proc.exit(1)
+            };
+            let dig = roguelikeDigest(game);
+            let feel = roguelikeFeelReport(game);
+            let aFeel = roguelikeAudioFeel(game);
+            printLn(valueToJson(VObj([
+                "ok" := true,
+                "backend" := "apple-metal-4x-msaa+carafe-hud",
+                "mode" := mode,
+                "path" := outPath,
+                "width" := pw,
+                "height" := ph,
+                "tick" := worldTick(roguelikeWorld(game)),
+                "wave" := roguelikeWave(game),
+                "kills" := roguelikeKills(game),
+                "score" := roguelikeScore(game),
+                "phase" := roguelikePhase(game),
+                "feel_healthy" := feel.healthy,
+                "audio_healthy" := aFeel.healthy,
+                "audio_emitted" := aFeel.emittedCount,
+                "digest" := dig.combinedHash,
+            ])))
+        },
+    }
+}
+
+def runSoftwareShot(outPath: String, seed: Int, width: Int, height: Int, ticks: Int): Void = {
+    let game = roguelikeNewHeadless(seed);
+    let i = cell 0;
+    while (@i < ticks) {
+        let _ = roguelikeStepTick(game, roguelikeBotDecideFrame(game));
+        i <- @i + 1
+    };
+    let frame = roguelikeRenderSoftwarePng(game, width, height);
+    match writeFileBytes(outPath, frame.png) {
+        Err(e) -> { eprintLn("[orrery] failed writing software PNG: " + e); sys.proc.exit(1) },
+        Ok(_) -> printLn(valueToJson(VObj([
+            "ok" := true,
+            "backend" := "software-deterministic",
+            "path" := outPath,
+            "width" := frame.width,
+            "height" := frame.height,
+            "bytes" := bytesLen(frame.png),
+            "draw_count" := frame.drawCount,
+            "frame_hash" := frame.frameHash,
+            "tick" := worldTick(roguelikeWorld(game)),
+            "wave" := roguelikeWave(game),
+            "kills" := roguelikeKills(game),
+        ]))),
+    }
+}
+
+def runVerifyReplay(seed: Int): Void = {
+    // Drive real-time InputCapture keyDown/keyUp/pointerMove/pointerDown events, flush frames
+    // via fixed-step accumulator, then verify bit-exact WorldDigest equivalence on fresh headless sim!
+    match metalOffscreenHost(320, 180) {
+        None -> { eprintLn("[orrery] Metal unavailable"); sys.proc.exit(1) },
+        Some((gpuHost, _)) -> {
+            let app = rlAppCreate(seed, 960.0, 540.0, gpuHost, headlessAudioHost(), None);
+            rlAppKeyDown(app, "d");
+            rlAppPointerMove(app, 640.0, 260.0);
+            rlAppPointerDown(app, 640.0, 260.0, 0);
+            let i = cell 0;
+            while (@i < 25) {
+                let _ = rlAppStepAndRender(app, 0.0166667);
+                i <- @i + 1
+            };
+            rlAppKeyDown(app, " ");
+            rlAppKeyUp(app, "d");
+            rlAppKeyDown(app, "w");
+            let j = cell 0;
+            while (@j < 35) {
+                let _ = rlAppStepAndRender(app, 0.0166667);
+                j <- @j + 1
+            };
+            rlAppKeyUp(app, "w");
+            rlAppPointerUp(app, 640.0, 260.0, 0);
+            rlAppKeyDown(app, "c");
+            let _ = rlAppStepAndRender(app, 0.0166667);
+            let eq = rlAppVerifyReplayEquivalence(app);
+            let dig = roguelikeDigest(rlAppGame(app));
+            printLn(valueToJson(VObj([
+                "ok" := eq,
+                "replay_bit_exact" := eq,
+                "tick" := worldTick(roguelikeWorld(rlAppGame(app))),
+                "digest" := dig.combinedHash,
+            ])));
+            if (!eq) sys.proc.exit(1)
+        },
+    }
+}
+
+def makeRoguelikeArgusHooks(game: RoguelikeGame): ArgusHooks = ArgusHooks {
+    renderFrame: (_, reqW, reqH) -> {
+        let f = roguelikeRenderSoftwarePng(game, reqW, reqH);
+        Ok(ArgusFrameData {
+            width: f.width,
+            height: f.height,
+            pngBytes: f.png,
+            pngBase64: renderedFramePngBase64(f),
+            frameHash: f.frameHash,
+            drawCount: f.drawCount,
+        })
+    },
+    audioFeel: () -> Some(roguelikeAudioFeel(game)),
+    onStep: (_) -> (),
+}
+
+pub def main(): Void = {
+    let shotPath: Cell (Option String) = cell None;
+    let swShotPath: Cell (Option String) = cell None;
+    let mode = cell "combat";
+    let seed = cell 42;
+    let width = cell 1280;
+    let height = cell 720;
+    let ticks = cell 95;
+    let doVerifyReplay = cell false;
+    let httpPort = cell -1;
+    let maxReq = cell 0;
+    let runMcp = cell false;
+
+    let cur = cell args();
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(flag, rest) -> {
+                if (flag == "--shot") {
+                    match rest { Cons(v, r2) -> { shotPath <- Some(v); cur <- r2 }, Nil -> break }
+                } else if (flag == "--software-shot") {
+                    match rest { Cons(v, r2) -> { swShotPath <- Some(v); cur <- r2 }, Nil -> break }
+                } else if (flag == "--mode") {
+                    match rest { Cons(v, r2) -> { mode <- v; cur <- r2 }, Nil -> break }
+                } else if (flag == "--seed") {
+                    match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> seed <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
+                } else if (flag == "--width") {
+                    match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> width <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
+                } else if (flag == "--height") {
+                    match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> height <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
+                } else if (flag == "--ticks") {
+                    match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> ticks <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
+                } else if (flag == "--verify-replay") {
+                    doVerifyReplay <- true; cur <- rest
+                } else if (flag == "--http") {
+                    match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> httpPort <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
+                } else if (flag == "--max-requests") {
+                    match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> maxReq <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
+                } else if (flag == "--mcp") {
+                    runMcp <- true; cur <- rest
+                } else {
+                    cur <- rest
+                }
+            },
+        }
+    };
+
+    if (@doVerifyReplay) {
+        runVerifyReplay(@seed)
+    } else match @shotPath {
+        Some(p) -> runMetalShot(p, @mode, @seed, @width, @height, @ticks),
+        None -> match @swShotPath {
+            Some(p) -> runSoftwareShot(p, @seed, @width, @height, @ticks),
+            None -> {
+                if (@runMcp) {
+                    let g = roguelikeNewHeadless(@seed);
+                    runMcpStdioServer(roguelikeWorld(g), makeRoguelikeArgusHooks(g))
+                } else if (@httpPort >= 0) {
+                    let g = roguelikeNewHeadless(@seed);
+                    let i = cell 0;
+                    while (@i < @ticks) {
+                        let _ = roguelikeStepTick(g, roguelikeBotDecideFrame(g));
+                        i <- @i + 1
+                    };
+                    match serveArgusHttp("127.0.0.1", @httpPort, roguelikeWorld(g), makeRoguelikeArgusHooks(g), @width, @height, @maxReq, (bp) -> {
+                        printLn("{\"ready\":true,\"url\":\"http://127.0.0.1:" + intToStr(bp) + "\",\"scene\":\"roguelike\"}")
+                    }) {
+                        Ok(_) -> (),
+                        Err(e) -> eprintLn("[orrery] http error: " + e),
+                    }
+                } else {
+                    let _ = cMacosRunWindow("Orrery · 2.5D Action Roguelike (Metal + Carafe HUD)", intToI32(@width), intToI32(@height));
+                    ()
+                }
+            },
+        },
+    }
+}

@@ -1,0 +1,129 @@
+// Engine-Level HUD Data Contract & Verified Ratio Kernels (`orrery.view.hud_model`).
+// Layer 3 (view): decoupled pure-Sidra snapshot fed into Carafe HUD overlays (or headless tests)
+// without coupling `orrery.sim` or `orrery.argus` to any UI library.
+
+use std.option.{Option, Some, None}
+
+// ============================================================================
+// Verified HUD Ratio & Upgrade-Selection Kernels (Single Source of Truth)
+// ============================================================================
+
+/// Verified bar fill ratio in milli-units `[0, 1000]` for HP / cooldown / progress bars.
+pub verified def hudRatioMilli(cur: Int, maxVal: Int): Int
+    requires cur >= 0 && cur <= 1000000
+    requires maxVal >= 0 && maxVal <= 1000000
+    ensures r -> r >= 0 && r <= 1000
+        && (maxVal == 0 ==> r == 0)
+        && ((maxVal > 0 && cur >= maxVal) ==> r == 1000)
+        && ((maxVal > 0 && cur == 0) ==> r == 0)
+= if (maxVal <= 0) {
+    0
+  } else if (cur >= maxVal) {
+    1000
+  } else {
+    (cur * 1000) / maxVal
+  }
+
+/// Verified cooldown readiness ratio in milli-units `[0, 1000]` (`1000` = ready, `0` = just fired).
+pub verified def hudCooldownReadyMilli(remainingTicks: Int, maxTicks: Int): Int
+    requires remainingTicks >= 0 && remainingTicks <= 100000
+    requires maxTicks >= 0 && maxTicks <= 100000
+    ensures r -> r >= 0 && r <= 1000
+        && (remainingTicks == 0 ==> r == 1000)
+        && ((maxTicks > 0 && remainingTicks >= maxTicks) ==> r == 0)
+= if (remainingTicks <= 0 || maxTicks <= 0) {
+    1000
+  } else if (remainingTicks >= maxTicks) {
+    0
+  } else {
+    ((maxTicks - remainingTicks) * 1000) / maxTicks
+  }
+
+/// Verified 3-choice upgrade index admission gate (`0 <= idx < choiceCount`).
+pub verified def hudUpgradeChoiceValid(idx: Int, choiceCount: Int): Bool
+    requires choiceCount >= 0 && choiceCount <= 8
+    ensures r -> r <==> (idx >= 0 && idx < choiceCount)
+= idx >= 0 && idx < choiceCount
+
+// ============================================================================
+// Pure-Sidra HUD Snapshot & Action Contract (Consumed by Carafe HUD Layer)
+// ============================================================================
+
+pub data HudPhase {
+    HudPlaying,
+    HudUpgradeDraft,
+    HudGameOver,
+} : Eq
+
+pub data HudUpgradeCard {
+    slotIndex: Int,      // 0, 1, 2
+    hotkey: String,      // "1", "2", "3"
+    title: String,
+    subtitle: String,
+    statBadge: String,
+    accentHex: Int,      // 0xRRGGBB
+} : Eq
+
+pub data HudDebugSnapshot {
+    visible: Bool,
+    tick: Int,
+    entityCount: Int,
+    fpsInt: Int,
+    cameraLabel: String,
+    digestPrefix: String,
+    feelHealthy: Bool,
+    audioEmitted: Int,
+    lastInputConsumer: String,
+    nonfiniteScrubbed: Int,
+} : Eq
+
+pub data HudSnapshot {
+    phase: HudPhase,
+    hp: Int,
+    maxHp: Int,
+    hpRatioMilli: Int,
+    dashReadyMilli: Int,
+    dashCdTicks: Int,
+    attackReadyMilli: Int,
+    wave: Int,
+    enemiesRemaining: Int,
+    kills: Int,
+    score: Int,
+    combo: Int,
+    cameraModeLabel: String,
+    upgrades: List HudUpgradeCard,
+    debug: HudDebugSnapshot,
+    bannerText: String,
+} : Eq
+
+pub def defaultHudDebug(): HudDebugSnapshot = HudDebugSnapshot {
+    visible: false,
+    tick: 0,
+    entityCount: 0,
+    fpsInt: 60,
+    cameraLabel: "2.5D OBLIQUE",
+    digestPrefix: "00000000",
+    feelHealthy: true,
+    audioEmitted: 0,
+    lastInputConsumer: "gameplay",
+    nonfiniteScrubbed: 0,
+}
+
+pub def defaultHudSnapshot(): HudSnapshot = HudSnapshot {
+    phase: HudPlaying,
+    hp: 100,
+    maxHp: 100,
+    hpRatioMilli: 1000,
+    dashReadyMilli: 1000,
+    dashCdTicks: 0,
+    attackReadyMilli: 1000,
+    wave: 1,
+    enemiesRemaining: 0,
+    kills: 0,
+    score: 0,
+    combo: 0,
+    cameraModeLabel: "2.5D OBLIQUE",
+    upgrades: Nil,
+    debug: defaultHudDebug(),
+    bannerText: "",
+}

@@ -1,0 +1,622 @@
+// Pure-Sidra `three.sdr` Cross-Platform GPU Renderer (`roguelike.gpu_renderer`).
+// ZERO hand-written WGSL or MSL strings: all 3 render shaders (`floor`, `entity`, `vfx`) are
+// authored in typed `three.shader_ir` and lower identically to WGSL (WebGPU) & MSL (Apple Metal).
+//
+// Uses 1-shot per-frame dynamic geometry batching (3 draw calls total: floor, opaque world,
+// alpha shadows/slash/projectiles/particles) so uniform buffers never alias across draws.
+
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt}
+use std.math.{sin, cos, pi}
+use three.math.{
+    Vec2, Vec3, Vec4, Mat4, vec2, vec3, vec4, vec4From3,
+    mat4Identity, mat4Mul, mat4LookAt, mat4Perspective
+}
+use three.geometry.{MeshData, SubMeshRange, meshPlane}
+use three.gpu.{
+    GpuHost, GpuMesh, RenderPipelineId, BindGroupId, Uniform,
+    Std140Pack, gpuUniform, gpuWriteUniform, uniformBufId,
+    BindBuffer, gpuBindGroup,
+    RenderPipelineDesc, renderPipelineIr, BlendOpaque, BlendAlpha, CullNone, CullBack,
+    bufVertex, bufIndex, bufCopyDst,
+    gpuCreateBufferF32, gpuCreateBufferI32, gpuWriteBufferF32, gpuWriteBufferI32,
+    gpuUploadMesh, gpuCreateRenderPipeline, gpuFrame, gpuRenderPass, gpuDraw, gpuDrawRange
+}
+use three.shader_ir.{
+    ShaderStruct, ShaderProgram, compileShader,
+    SF, S2, S3, S4,
+    sUniform, sFieldM4, sField4, sStdVertIn,
+    sVary1, sVary2, sVary3, sVary4,
+    sWriteVary1, sWriteVary2, sWriteVary3, sWriteVary4,
+    sReadVary1, sReadVary2, sReadVary3, sReadVary4,
+    sF, s2, s3, sVec2, sVec4From3, sVec4From3F,
+    x2, y2, x3, y3, z3, xz3, w4, xyz4,
+    sAbs, sAbs2, sFract2, sFwidth2, sMin, sMax, sMax2, sPowF,
+    sClampF, sMix3, sSmoothstepF, sDot3, sLen2, sNorm3, sAcesToneMap
+}
+use orrery.view.gpu.{
+    GpuMeshKind, GpuMeshBox, GpuMeshSphere, GpuMeshDiamond, GpuMeshCylinder,
+    GpuMeshShadowDisc, GpuMeshSlashArc, GpuInstance, GpuFramePacket
+}
+use roguelike.game.{ARENA_HALF_W, ARENA_HALF_H}
+
+// ============================================================================
+// Shared Frame Uniforms (`ShaderStruct` + `Std140Pack`)
+// ============================================================================
+
+pub data RlFrameUniforms {
+    vp: Mat4,
+    eye: Vec4,
+    arena: Vec4,   // (halfW, halfH, timeSec, modeFlag)
+} : ShaderStruct, Std140Pack
+
+// ============================================================================
+// Pure-Sidra Multi-Backend Shaders (`three.shader_ir` -> WGSL / MSL)
+// ============================================================================
+
+def gridLine2(coord: S2, width: Float): SF = {
+    let g = sAbs2(sFract2(coord - s2(0.5, 0.5)) - s2(0.5, 0.5))
+          / sMax2(sFwidth2(coord), s2(1.0e-4, 1.0e-4));
+    let l = sMin(x2(g), y2(g));
+    1.0 - sClampF(l / width, 0.0, 1.0)
+}
+
+/// Crisp dark-slate studio arena floor with subtle tile grid, arena boundary highlight, and center ring.
+def buildFloorShader(uSample: RlFrameUniforms): ShaderProgram =
+    compileShader("orrery_rl_floor", () -> {
+        let u = sUniform(0, "u", uSample);
+        let vPos = sVary3("wPos");
+        (
+            () -> {
+                let inp = sStdVertIn();
+                sWriteVary3(vPos, inp.pos);
+                sFieldM4(u, "vp") * sVec4From3F(inp.pos, 1.0)
+            },
+            () -> {
+                let wp = sReadVary3(vPos);
+                let xz = xz3(wp);
+                let ar = sField4(u, "arena");
+                let halfW = x2(sVec2(x3(xyz4(ar)), y3(xyz4(ar))));
+                let halfH = y2(sVec2(x3(xyz4(ar)), y3(xyz4(ar))));
+                let ax = sAbs(x2(xz));
+                let az = sAbs(y2(xz));
+
+                // Inside arena vs outer dark studio apron
+                let dxEdge = halfW - ax;
+                let dzEdge = halfH - az;
+                let edgeDist = sMin(dxEdge, dzEdge);
+                let inside = sSmoothstepF(-0.08, 0.08, edgeDist);
+                let borderLine = (1.0 - sSmoothstepF(0.0, 0.14, sAbs(edgeDist))) * 0.85;
+
+                // Subtle 2-unit studio tile grid + 1-unit faint sub-grid
+                let majorG = gridLine2(xz * 0.5, 1.25);
+                let minorG = gridLine2(xz, 0.85);
+                let distCenter = sLen2(xz);
+                let ring = 1.0 - sSmoothstepF(0.0, 0.09, sAbs(distCenter - 3.6));
+
+                let floorBase = s3(0.082, 0.096, 0.118);
+                let outerBase = s3(0.044, 0.052, 0.066);
+                let baseCol = sMix3(outerBase, floorBase, inside);
+
+                let withMinor = sMix3(baseCol, s3(0.112, 0.130, 0.158), minorG * inside * 0.45);
+                let withMajor = sMix3(withMinor, s3(0.155, 0.180, 0.218), majorG * inside * 0.72);
+                let withRing  = sMix3(withMajor, s3(0.190, 0.245, 0.305), ring * inside * 0.55);
+                let withEdge  = sMix3(withRing, s3(0.26, 0.56, 0.78), borderLine);
+
+                // Gentle studio radial falloff
+                let radial = sSmoothstepF(18.0, 2.0, distCenter);
+                let lit = withEdge * (0.78 + 0.24 * radial);
+                sVec4From3F(lit, 1.0)
+            }
+        )
+    })
+
+/// Stylized flat-studio directional + Fresnel rim opaque entity shader.
+/// Vertex attributes: `pos` = world pos, `nrm` = world normal, `uv` = (emissive, alpha), `tan` = (r, g, b, rim).
+def buildEntityShader(uSample: RlFrameUniforms): ShaderProgram =
+    compileShader("orrery_rl_entity", () -> {
+        let u = sUniform(0, "u", uSample);
+        let vPos = sVary3("wPos");
+        let vNrm = sVary3("wNrm");
+        let vCol = sVary4("vCol");
+        let vEm = sVary1("vEm");
+        (
+            () -> {
+                let inp = sStdVertIn();
+                sWriteVary3(vPos, inp.pos);
+                sWriteVary3(vNrm, inp.nrm);
+                sWriteVary4(vCol, inp.tan);
+                sWriteVary1(vEm, x2(inp.uv));
+                sFieldM4(u, "vp") * sVec4From3F(inp.pos, 1.0)
+            },
+            () -> {
+                let wp = sReadVary3(vPos);
+                let n = sNorm3(sReadVary3(vNrm));
+                let col4 = sReadVary4(vCol);
+                let albedo = xyz4(col4);
+                let rimStrength = w4(col4);
+                let em = sClampF(sReadVary1(vEm), 0.0, 1.0);
+                let eye = xyz4(sField4(u, "eye"));
+                let v = sNorm3(eye - wp);
+
+                let lKey = sNorm3(s3(0.45, 0.85, 0.52));
+                let lFill = sNorm3(s3(-0.65, 0.35, -0.45));
+                let ndl1 = sMax(sDot3(n, lKey), sF(0.0));
+                let ndl2 = sMax(sDot3(n, lFill), sF(0.0));
+                let ndv = sClampF(sDot3(n, v), 0.0, 1.0);
+                let rim = sPowF(1.0 - ndv, 2.4) * rimStrength;
+                let hemi = 0.28 + 0.16 * sClampF(y3(n) * 0.5 + 0.5, 0.0, 1.0);
+
+                let shaded = albedo * (hemi + ndl1 * 0.78 + ndl2 * 0.22)
+                           + sMix3(albedo, s3(0.95, 0.98, 1.0), sF(0.6)) * (rim * 0.42);
+                let finalCol = sMix3(shaded, albedo * 1.25, em);
+                sVec4From3F(sAcesToneMap(finalCol), 1.0)
+            }
+        )
+    })
+
+/// Alpha-blended shader for grounded 2.5D contact shadows, luminous slash arcs, projectiles & particles.
+def buildVfxShader(uSample: RlFrameUniforms): ShaderProgram =
+    compileShader("orrery_rl_vfx", () -> {
+        let u = sUniform(0, "u", uSample);
+        let vCol = sVary4("vCol");
+        let vMeta = sVary2("vMeta"); // (emissive, alpha)
+        (
+            () -> {
+                let inp = sStdVertIn();
+                sWriteVary4(vCol, inp.tan);
+                sWriteVary2(vMeta, inp.uv);
+                sFieldM4(u, "vp") * sVec4From3F(inp.pos, 1.0)
+            },
+            () -> {
+                let col = xyz4(sReadVary4(vCol));
+                let meta = sReadVary2(vMeta);
+                let em = x2(meta);
+                let alpha = sClampF(y2(meta), 0.0, 1.0);
+                let boosted = col * (1.0 + em * 0.35);
+                sVec4From3(boosted, alpha)
+            }
+        )
+    })
+
+// ============================================================================
+// Procedural Unit Template Meshes (Zero External Assets)
+// ============================================================================
+
+data TemplateMesh {
+    px: Vec Float,
+    py: Vec Float,
+    pz: Vec Float,
+    nx: Vec Float,
+    ny: Vec Float,
+    nz: Vec Float,
+    indices: Vec Int,
+}
+
+def tplNew(): TemplateMesh = TemplateMesh {
+    px: vecNew(), py: vecNew(), pz: vecNew(),
+    nx: vecNew(), ny: vecNew(), nz: vecNew(),
+    indices: vecNew(),
+}
+
+def tplAddVert(m: TemplateMesh, x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float): Int = {
+    let idx = vecLen(m.px);
+    vecPush(m.px, x); vecPush(m.py, y); vecPush(m.pz, z);
+    vecPush(m.nx, nx); vecPush(m.ny, ny); vecPush(m.nz, nz);
+    idx
+}
+
+def tplAddTri(m: TemplateMesh, a: Int, b: Int, c: Int): Void = {
+    vecPush(m.indices, a); vecPush(m.indices, b); vecPush(m.indices, c)
+}
+
+def tplAddQuad(m: TemplateMesh,
+    x0: Float, y0: Float, z0: Float,
+    x1: Float, y1: Float, z1: Float,
+    x2: Float, y2: Float, z2: Float,
+    x3: Float, y3: Float, z3: Float,
+    nx: Float, ny: Float, nz: Float
+): Void = {
+    let a = tplAddVert(m, x0, y0, z0, nx, ny, nz);
+    let b = tplAddVert(m, x1, y1, z1, nx, ny, nz);
+    let c = tplAddVert(m, x2, y2, z2, nx, ny, nz);
+    let d = tplAddVert(m, x3, y3, z3, nx, ny, nz);
+    tplAddTri(m, a, b, c);
+    tplAddTri(m, a, c, d)
+}
+
+/// Unit box centered at origin (`[-0.5, +0.5]^3`).
+def makeBoxTemplate(): TemplateMesh = {
+    let m = tplNew();
+    let h = 0.5;
+    tplAddQuad(m, -h, -h,  h,  h, -h,  h,  h,  h,  h, -h,  h,  h,  0.0,  0.0,  1.0); // +Z
+    tplAddQuad(m,  h, -h, -h, -h, -h, -h, -h,  h, -h,  h,  h, -h,  0.0,  0.0, -1.0); // -Z
+    tplAddQuad(m,  h, -h,  h,  h, -h, -h,  h,  h, -h,  h,  h,  h,  1.0,  0.0,  0.0); // +X
+    tplAddQuad(m, -h, -h, -h, -h, -h,  h, -h,  h,  h, -h,  h, -h, -1.0,  0.0,  0.0); // -X
+    tplAddQuad(m, -h,  h,  h,  h,  h,  h,  h,  h, -h, -h,  h, -h,  0.0,  1.0,  0.0); // +Y
+    tplAddQuad(m, -h, -h, -h,  h, -h, -h,  h, -h,  h, -h, -h,  h,  0.0, -1.0,  0.0); // -Y
+    m
+}
+
+/// Unit octagonal cylinder centered at origin (diameter 1.0, height 1.0).
+def makeCylinderTemplate(segs: Int): TemplateMesh = {
+    let m = tplNew();
+    let tau = 2.0 * pi();
+    let r = 0.5;
+    let h = 0.5;
+    let topC = tplAddVert(m, 0.0, h, 0.0, 0.0, 1.0, 0.0);
+    let i = cell 0;
+    while (@i < segs) {
+        let a0 = tau * intToFloat(@i) / intToFloat(segs);
+        let a1 = tau * intToFloat(@i + 1) / intToFloat(segs);
+        let c0 = cos(a0); let s0 = sin(a0);
+        let c1 = cos(a1); let s1 = sin(a1);
+        let am = (a0 + a1) * 0.5;
+        let nx = cos(am); let nz = sin(am);
+        // Side quad (CCW outside)
+        tplAddQuad(m,
+            c0 * r, -h, s0 * r,
+            c1 * r, -h, s1 * r,
+            c1 * r,  h, s1 * r,
+            c0 * r,  h, s0 * r,
+            nx, 0.0, nz
+        );
+        // Top cap triangle
+        let t0 = tplAddVert(m, c0 * r, h, s0 * r, 0.0, 1.0, 0.0);
+        let t1 = tplAddVert(m, c1 * r, h, s1 * r, 0.0, 1.0, 0.0);
+        tplAddTri(m, topC, t1, t0);
+        i <- @i + 1
+    };
+    m
+}
+
+/// Unit octahedron/diamond centered at origin (rangers, crystals, particles).
+def makeDiamondTemplate(): TemplateMesh = {
+    let m = tplNew();
+    let r = 0.5;
+    let addFace = (ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float) -> {
+        let e1x = bx - ax; let e1y = by - ay; let e1z = bz - az;
+        let e2x = cx - ax; let e2y = cy - ay; let e2z = cz - az;
+        let nx = e1y * e2z - e1z * e2y;
+        let ny = e1z * e2x - e1x * e2z;
+        let nz = e1x * e2y - e1y * e2x;
+        let a = tplAddVert(m, ax, ay, az, nx, ny, nz);
+        let b = tplAddVert(m, bx, by, bz, nx, ny, nz);
+        let c = tplAddVert(m, cx, cy, cz, nx, ny, nz);
+        tplAddTri(m, a, b, c)
+    };
+    // Top 4 faces
+    addFace(0.0, r, 0.0,  0.0, 0.0,  r,  r, 0.0,  0.0);
+    addFace(0.0, r, 0.0,  r, 0.0,  0.0,  0.0, 0.0, -r);
+    addFace(0.0, r, 0.0,  0.0, 0.0, -r, -r, 0.0,  0.0);
+    addFace(0.0, r, 0.0, -r, 0.0,  0.0,  0.0, 0.0,  r);
+    // Bottom 4 faces
+    addFace(0.0, -r, 0.0,  r, 0.0,  0.0,  0.0, 0.0,  r);
+    addFace(0.0, -r, 0.0,  0.0, 0.0, -r,  r, 0.0,  0.0);
+    addFace(0.0, -r, 0.0, -r, 0.0,  0.0,  0.0, 0.0, -r);
+    addFace(0.0, -r, 0.0,  0.0, 0.0,  r, -r, 0.0,  0.0);
+    m
+}
+
+/// Flat circular disc in XZ plane (2.5D contact shadow).
+def makeDiscTemplate(segs: Int): TemplateMesh = {
+    let m = tplNew();
+    let tau = 2.0 * pi();
+    let c = tplAddVert(m, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
+    let i = cell 0;
+    while (@i < segs) {
+        let a0 = tau * intToFloat(@i) / intToFloat(segs);
+        let a1 = tau * intToFloat(@i + 1) / intToFloat(segs);
+        let v0 = tplAddVert(m, cos(a0) * 0.5, 0.0, sin(a0) * 0.5, 0.0, 1.0, 0.0);
+        let v1 = tplAddVert(m, cos(a1) * 0.5, 0.0, sin(a1) * 0.5, 0.0, 1.0, 0.0);
+        tplAddTri(m, c, v1, v0);
+        i <- @i + 1
+    };
+    m
+}
+
+/// Crescent melee slash arc in XZ plane pointing along +X (`[-65°, +65°]`).
+def makeSlashArcTemplate(segs: Int): TemplateMesh = {
+    let m = tplNew();
+    let halfSpan = 1.12;
+    let rOuter = 1.0;
+    let rInner = 0.56;
+    let i = cell 0;
+    while (@i < segs) {
+        let t0 = intToFloat(@i) / intToFloat(segs);
+        let t1 = intToFloat(@i + 1) / intToFloat(segs);
+        let a0 = -halfSpan + 2.0 * halfSpan * t0;
+        let a1 = -halfSpan + 2.0 * halfSpan * t1;
+        // Taper thickness near ends for crisp anime-style crescent blade
+        let w0 = sin(t0 * pi());
+        let w1 = sin(t1 * pi());
+        let ri0 = rOuter - (rOuter - rInner) * (0.25 + 0.75 * w0);
+        let ri1 = rOuter - (rOuter - rInner) * (0.25 + 0.75 * w1);
+        tplAddQuad(m,
+            cos(a0) * ri0, 0.0, sin(a0) * ri0,
+            cos(a0) * rOuter, 0.0, sin(a0) * rOuter,
+            cos(a1) * rOuter, 0.0, sin(a1) * rOuter,
+            cos(a1) * ri1, 0.0, sin(a1) * ri1,
+            0.0, 1.0, 0.0
+        );
+        i <- @i + 1
+    };
+    m
+}
+
+// ============================================================================
+// Dynamic Batch Buffer Writer
+// ============================================================================
+
+def MAX_BATCH_VERTS: Int = 16384
+def MAX_BATCH_INDICES: Int = 32768
+
+data DynamicBatch {
+    verts: MutArray Float32,
+    indices: MutArray Int32,
+    mesh: GpuMesh,
+    vCursor: Cell Int,
+    iCursor: Cell Int,
+}
+
+def dynamicBatchNew(host: GpuHost): DynamicBatch = {
+    let verts: MutArray Float32 = arrayNewZeroed(MAX_BATCH_VERTS * 12);
+    let indices: MutArray Int32 = arrayNewZeroed(MAX_BATCH_INDICES);
+    let vb = gpuCreateBufferF32(host, verts, bufVertex() | bufCopyDst());
+    let ib = gpuCreateBufferI32(host, indices, bufIndex() | bufCopyDst());
+    DynamicBatch {
+        verts: verts,
+        indices: indices,
+        mesh: GpuMesh { vertexBuf: vb, indexBuf: ib, vertexCount: MAX_BATCH_VERTS, indexCount: MAX_BATCH_INDICES },
+        vCursor: cell 0,
+        iCursor: cell 0,
+    }
+}
+
+def batchReset(b: DynamicBatch): Void = {
+    b.vCursor <- 0;
+    b.iCursor <- 0
+}
+
+def batchAppendInstance(b: DynamicBatch, tpl: TemplateMesh, inst: GpuInstance, rimStrength: Float): Void = {
+    let nv = vecLen(tpl.px);
+    let ni = vecLen(tpl.indices);
+    let v0 = @(b.vCursor);
+    let i0 = @(b.iCursor);
+    if (v0 + nv <= MAX_BATCH_VERTS && i0 + ni <= MAX_BATCH_INDICES) {
+        let cy = cos(inst.rotY);
+        let sy = sin(inst.rotY);
+        let r32 = floatToF32(inst.color.r);
+        let g32 = floatToF32(inst.color.g);
+        let b32 = floatToF32(inst.color.b);
+        let rim32 = floatToF32(rimStrength);
+        let em32 = floatToF32(inst.emissive);
+        let al32 = floatToF32(inst.alpha);
+
+        let vi = cell 0;
+        while (@vi < nv) {
+            let lx = vecAt(tpl.px, @vi) * inst.scale.x;
+            let ly = vecAt(tpl.py, @vi) * inst.scale.y;
+            let lz = vecAt(tpl.pz, @vi) * inst.scale.z;
+            let wx = lx * cy + lz * sy + inst.pos.x;
+            let wy = ly + inst.pos.y;
+            let wz = -lx * sy + lz * cy + inst.pos.z;
+
+            let lnx = vecAt(tpl.nx, @vi);
+            let lny = vecAt(tpl.ny, @vi);
+            let lnz = vecAt(tpl.nz, @vi);
+            let wnx = lnx * cy + lnz * sy;
+            let wny = lny;
+            let wnz = -lnx * sy + lnz * cy;
+
+            let base = (v0 + @vi) * 12;
+            arraySet(b.verts, base + 0, floatToF32(wx));
+            arraySet(b.verts, base + 1, floatToF32(wy));
+            arraySet(b.verts, base + 2, floatToF32(wz));
+            arraySet(b.verts, base + 3, floatToF32(wnx));
+            arraySet(b.verts, base + 4, floatToF32(wny));
+            arraySet(b.verts, base + 5, floatToF32(wnz));
+            arraySet(b.verts, base + 6, em32);
+            arraySet(b.verts, base + 7, al32);
+            arraySet(b.verts, base + 8, r32);
+            arraySet(b.verts, base + 9, g32);
+            arraySet(b.verts, base + 10, b32);
+            arraySet(b.verts, base + 11, rim32);
+            vi <- @vi + 1
+        };
+
+        let ii = cell 0;
+        while (@ii < ni) {
+            arraySet(b.indices, i0 + @ii, intToI32(v0 + vecAt(tpl.indices, @ii)));
+            ii <- @ii + 1
+        };
+        b.vCursor <- v0 + nv;
+        b.iCursor <- i0 + ni
+    }
+}
+
+def batchUpload(host: GpuHost, b: DynamicBatch): Int = {
+    let vc = @(b.vCursor);
+    let ic = @(b.iCursor);
+    if (vc > 0 && ic > 0) {
+        gpuWriteBufferF32(host, b.mesh.vertexBuf, 0, b.verts, vc * 12);
+        gpuWriteBufferI32(host, b.mesh.indexBuf, 0, b.indices, ic)
+    };
+    ic
+}
+
+// ============================================================================
+// Orthographic + 2.5D Projection Helper (`[0, 1]` WebGPU/Metal Depth)
+// ============================================================================
+
+def mat4OrthoDepth01(halfW: Float, halfH: Float, near: Float, far: Float): Mat4 = {
+    let sx = 1.0 / halfW;
+    let sy = 1.0 / halfH;
+    let dz = 1.0 / (far - near);
+    Mat4 {
+        c0x: sx,  c0y: 0.0, c0z: 0.0, c0w: 0.0,
+        c1x: 0.0, c1y: sy,  c1z: 0.0, c1w: 0.0,
+        c2x: 0.0, c2y: 0.0, c2z: -dz, c2w: 0.0,
+        c3x: 0.0, c3y: 0.0, c3z: -near * dz, c3w: 1.0,
+    }
+}
+
+// ============================================================================
+// Public `RoguelikeGpuRenderer` (Shared Identically by WebGPU & Apple Metal)
+// ============================================================================
+
+pub opaque data RoguelikeGpuRenderer {
+    host: GpuHost,
+    uFrame: Uniform RlFrameUniforms,
+    floorPipe: RenderPipelineId,
+    floorBg: BindGroupId,
+    floorMesh: GpuMesh,
+    entityPipe: RenderPipelineId,
+    entityBg: BindGroupId,
+    vfxPipe: RenderPipelineId,
+    vfxBg: BindGroupId,
+    opaqueBatch: DynamicBatch,
+    vfxBatch: DynamicBatch,
+    tplBox: TemplateMesh,
+    tplCyl: TemplateMesh,
+    tplDiamond: TemplateMesh,
+    tplDisc: TemplateMesh,
+    tplSlash: TemplateMesh,
+}
+
+pub def rlGpuRendererCreate(host: GpuHost): RoguelikeGpuRenderer = {
+    let initU = RlFrameUniforms {
+        vp: mat4Identity(),
+        eye: vec4(0.0, 15.0, 12.0, 1.0),
+        arena: vec4(ARENA_HALF_W, ARENA_HALF_H, 0.0, 0.0),
+    };
+    let uFrame = gpuUniform(host, initU);
+
+    let floorProg = buildFloorShader(initU);
+    let floorDesc = RenderPipelineDesc {
+        ..renderPipelineIr("orrery_rl_floor", floorProg),
+        cull: CullNone,
+    };
+    let floorPipe = gpuCreateRenderPipeline(host, floorDesc);
+    let floorBg = gpuBindGroup(host, floorPipe, 0, [BindBuffer(0, uniformBufId(uFrame))]);
+    let floorMesh = gpuUploadMesh(host, meshPlane(46.0, 34.0, 1, 1), false);
+
+    let entityProg = buildEntityShader(initU);
+    let entityDesc = RenderPipelineDesc {
+        ..renderPipelineIr("orrery_rl_entity", entityProg),
+        cull: CullNone,
+    };
+    let entityPipe = gpuCreateRenderPipeline(host, entityDesc);
+    let entityBg = gpuBindGroup(host, entityPipe, 0, [BindBuffer(0, uniformBufId(uFrame))]);
+
+    let vfxProg = buildVfxShader(initU);
+    let vfxDesc = RenderPipelineDesc {
+        ..renderPipelineIr("orrery_rl_vfx", vfxProg),
+        blend: BlendAlpha,
+        cull: CullNone,
+        depthTest: true,
+        depthWrite: false,
+    };
+    let vfxPipe = gpuCreateRenderPipeline(host, vfxDesc);
+    let vfxBg = gpuBindGroup(host, vfxPipe, 0, [BindBuffer(0, uniformBufId(uFrame))]);
+
+    RoguelikeGpuRenderer {
+        host: host,
+        uFrame: uFrame,
+        floorPipe: floorPipe,
+        floorBg: floorBg,
+        floorMesh: floorMesh,
+        entityPipe: entityPipe,
+        entityBg: entityBg,
+        vfxPipe: vfxPipe,
+        vfxBg: vfxBg,
+        opaqueBatch: dynamicBatchNew(host),
+        vfxBatch: dynamicBatchNew(host),
+        tplBox: makeBoxTemplate(),
+        tplCyl: makeCylinderTemplate(12),
+        tplDiamond: makeDiamondTemplate(),
+        tplDisc: makeDiscTemplate(14),
+        tplSlash: makeSlashArcTemplate(10),
+    }
+}
+
+def pickTemplate(r: RoguelikeGpuRenderer, kind: GpuMeshKind): TemplateMesh = match kind {
+    GpuMeshBox -> r.tplBox,
+    GpuMeshCylinder -> r.tplCyl,
+    GpuMeshDiamond -> r.tplDiamond,
+    GpuMeshSphere -> r.tplDiamond,
+    GpuMeshShadowDisc -> r.tplDisc,
+    GpuMeshSlashArc -> r.tplSlash,
+}
+
+/// Submit one complete 4x MSAA GPU frame for `pkt` to `three.sdr` (WebGPU or Apple Metal).
+pub def rlGpuRendererDraw(r: RoguelikeGpuRenderer, pkt: GpuFramePacket, viewW: Float, viewH: Float): Void = {
+    let aspect = if (viewH > 1.0) viewW / viewH else 16.0 / 9.0;
+    let eye = vec3(pkt.camPos.x, pkt.camPos.y, pkt.camPos.z);
+    let tgt = vec3(pkt.camTarget.x, pkt.camTarget.y, pkt.camTarget.z);
+    let view = if (pkt.isOrtho2d) {
+        mat4LookAt(vec3(tgt.x, 24.0, tgt.z + 0.001), tgt, vec3(0.0, 0.0, -1.0))
+    } else {
+        mat4LookAt(eye, tgt, vec3(0.0, 1.0, 0.0))
+    };
+    let proj = if (pkt.isOrtho2d) {
+        let halfH = 8.4;
+        mat4OrthoDepth01(halfH * aspect, halfH, 0.5, 80.0)
+    } else {
+        mat4Perspective(0.68, aspect, 0.5, 90.0)
+    };
+    let vp = mat4Mul(proj, view);
+
+    // 1. Pack & upload frame uniform + batched vertex/index buffers BEFORE `gpuFrame`
+    gpuWriteUniform(r.host, r.uFrame, RlFrameUniforms {
+        vp: vp,
+        eye: vec4From3(eye, 1.0),
+        arena: vec4(ARENA_HALF_W, ARENA_HALF_H, intToFloat(pkt.tick) / 60.0, if (pkt.isOrtho2d) 1.0 else 0.0),
+    });
+
+    batchReset(r.opaqueBatch);
+    let nOp = vecLen(pkt.instances);
+    let i = cell 0;
+    while (@i < nOp) {
+        let inst = vecAt(pkt.instances, @i);
+        batchAppendInstance(r.opaqueBatch, pickTemplate(r, inst.mesh), inst, 0.65);
+        i <- @i + 1
+    };
+    let opIndices = batchUpload(r.host, r.opaqueBatch);
+
+    batchReset(r.vfxBatch);
+    let nSh = vecLen(pkt.shadowInstances);
+    let si = cell 0;
+    while (@si < nSh) {
+        let sh = vecAt(pkt.shadowInstances, @si);
+        batchAppendInstance(r.vfxBatch, r.tplDisc, sh, 0.0);
+        si <- @si + 1
+    };
+    let nVfx = vecLen(pkt.vfxInstances);
+    let vi = cell 0;
+    while (@vi < nVfx) {
+        let vf = vecAt(pkt.vfxInstances, @vi);
+        batchAppendInstance(r.vfxBatch, pickTemplate(r, vf.mesh), vf, 0.2);
+        vi <- @vi + 1
+    };
+    let vfxIndices = batchUpload(r.host, r.vfxBatch);
+
+    // 2. Execute single MSAA render pass: Floor -> Opaque World -> Alpha Shadows & VFX
+    let clr = pkt.clearColor;
+    gpuFrame(r.host, () ->
+        gpuRenderPass(r.host, clr.r, clr.g, clr.b, 1.0, () -> {
+            gpuDraw(r.host, r.floorPipe, r.floorBg, r.floorMesh);
+            if (opIndices > 0) {
+                gpuDrawRange(r.host, r.entityPipe, r.entityBg, r.opaqueBatch.mesh, SubMeshRange {
+                    vertOffset: 0, vertCount: @(r.opaqueBatch.vCursor),
+                    indexOffset: 0, indexCount: opIndices,
+                })
+            };
+            if (vfxIndices > 0) {
+                gpuDrawRange(r.host, r.vfxPipe, r.vfxBg, r.vfxBatch.mesh, SubMeshRange {
+                    vertOffset: 0, vertCount: @(r.vfxBatch.vCursor),
+                    indexOffset: 0, indexCount: vfxIndices,
+                })
+            }
+        })
+    )
+}

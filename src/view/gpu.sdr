@@ -1,0 +1,129 @@
+// Unified GPU Scene Packet & Camera Matrix Bridge (`orrery.view.gpu`).
+// Layer 3 (view): extracts read-only, renderer-agnostic GPU draw lists from `World` / `RenderScene`
+// so `three.sdr` (WebGPU / Apple Metal) and deterministic software capture share one camera &
+// color/elevation specification. Zero OS IO, zero mutation of simulation state.
+
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt}
+use std.math.{sin, cos, abs}
+use orrery.sim.math.{Vec3, Quat, Transform, vec3, quatToRotZ, clampFloat, maxF}
+use orrery.sim.world.{World, EntityId}
+use orrery.view.camera.{
+    ColorRgb, rgb, rgbLerp, Camera, CameraMode, CamOrtho2D, CamOblique25D, CamPerspective3D,
+    SceneLighting, Mat4, cameraViewMatrix, cameraProjMatrix
+}
+use orrery.view.viewport.{
+    DrawKind, DrawSpriteRect, DrawSpriteCircle, DrawMeshBox, DrawMeshSphere, DrawMeshCapsule, DrawMeshPlane,
+    RenderItem, RenderScene, syncRenderScene
+}
+
+// ============================================================================
+// GPU Draw Instance Descriptors (Shared Across WebGPU & Metal Backends)
+// ============================================================================
+
+pub data GpuMeshKind {
+    GpuMeshBox,
+    GpuMeshSphere,
+    GpuMeshDiamond,
+    GpuMeshCylinder,
+    GpuMeshShadowDisc,
+    GpuMeshSlashArc,
+} : Eq
+
+pub data GpuInstance {
+    mesh: GpuMeshKind,
+    pos: Vec3,          // World space (X right, Y up-elevation, Z depth into screen for 3D/2.5D GPU)
+    rotY: Float,        // Yaw in radians
+    scale: Vec3,
+    color: ColorRgb,
+    emissive: Float,    // 0.0 = standard shaded, 1.0 = unlit flash / VFX
+    alpha: Float,       // 0.0..1.0
+} : Eq
+
+pub data GpuFramePacket {
+    tick: Int,
+    isOrtho2d: Bool,
+    camPos: Vec3,
+    camTarget: Vec3,
+    viewHalfW: Float,
+    viewHalfH: Float,
+    clearColor: ColorRgb,
+    instances: Vec GpuInstance,
+    shadowInstances: Vec GpuInstance,
+    vfxInstances: Vec GpuInstance,
+}
+
+/// Verified instance budget clamp so GPU uniform buffers never overflow fixed slots.
+pub verified def clampGpuInstanceCount(count: Int, maxSlots: Int): Int
+    requires maxSlots >= 0 && maxSlots <= 4096
+    ensures r -> r >= 0 && r <= maxSlots && (count >= 0 && count <= maxSlots ==> r == count)
+= if (count < 0) 0 else if (count > maxSlots) maxSlots else count
+
+/// Build a `GpuFramePacket` from a read-only `RenderScene` and `Camera`.
+/// Maps Orrery's unified `(x, y, z_elev)` 2D/2.5D arena coordinates into right-handed Y-up GPU space:
+///   gpuX = pos.x, gpuY = pos.z (elevation), gpuZ = -pos.y (north = -Z).
+pub def buildGpuFramePacket(scene: RenderScene, cam: Camera, lighting: SceneLighting): GpuFramePacket = {
+    let instances: Vec GpuInstance = vecNew();
+    let shadows: Vec GpuInstance = vecNew();
+    let vfx: Vec GpuInstance = vecNew();
+
+    let (is2d, hw, hh) = match cam.mode {
+        CamOrtho2D { viewWidth, viewHeight } -> (true, viewWidth * 0.5, viewHeight * 0.5),
+        CamOblique25D { viewWidth, viewHeight, depthScale: _, skewY: _ } -> (false, viewWidth * 0.5, viewHeight * 0.5),
+        CamPerspective3D { fovYRad: _, near: _, far: _ } -> (false, 12.0, 7.0),
+    };
+
+    let n = vecLen(scene.items);
+    let i = cell 0;
+    while (@i < n) {
+        let item = vecAt(scene.items, @i);
+        let p = item.transform.pos;
+        let yaw = quatToRotZ(item.transform.rot);
+        let (meshKind, sx, sy, sz) = match item.kind {
+            DrawSpriteRect { halfW, halfH } -> (GpuMeshBox, halfW * 2.0, maxF(0.6, halfH * 1.4), halfH * 2.0),
+            DrawSpriteCircle { radius } -> (GpuMeshCylinder, radius * 2.0, radius * 2.2, radius * 2.0),
+            DrawMeshBox { hx, hy, hz } -> (GpuMeshBox, hx * 2.0, hy * 2.0, hz * 2.0),
+            DrawMeshSphere { radius } -> (GpuMeshSphere, radius * 2.0, radius * 2.0, radius * 2.0),
+            DrawMeshCapsule { halfH, radius } -> (GpuMeshCylinder, radius * 2.0, (halfH + radius) * 2.0, radius * 2.0),
+            DrawMeshPlane { hx, hz } -> (GpuMeshBox, hx * 2.0, 0.1, hz * 2.0),
+        };
+        let gpuPos = vec3(p.x, p.z + sy * 0.5, -p.y);
+        vecPush(instances, GpuInstance {
+            mesh: meshKind,
+            pos: gpuPos,
+            rotY: yaw,
+            scale: vec3(sx, sy, sz),
+            color: item.color,
+            emissive: 0.0,
+            alpha: 1.0,
+        });
+        // Grounded 2.5D contact shadow disc at y = 0.02
+        let shadowRadius = maxF(sx, sz) * 0.62;
+        vecPush(shadows, GpuInstance {
+            mesh: GpuMeshShadowDisc,
+            pos: vec3(p.x, 0.02, -p.y),
+            rotY: 0.0,
+            scale: vec3(shadowRadius, 0.02, shadowRadius),
+            color: rgb(0.03, 0.04, 0.06),
+            emissive: 0.0,
+            alpha: 0.42,
+        });
+        i <- @i + 1
+    };
+
+    GpuFramePacket {
+        tick: scene.tick,
+        isOrtho2d: is2d,
+        camPos: vec3(cam.target.x, if (is2d) 24.0 else 16.5, -cam.target.y + (if (is2d) 0.01 else 13.5)),
+        camTarget: vec3(cam.target.x, 0.2, -cam.target.y),
+        viewHalfW: hw,
+        viewHalfH: hh,
+        clearColor: lighting.bgBottom,
+        instances: instances,
+        shadowInstances: shadows,
+        vfxInstances: vfx,
+    }
+}
+
+/// Build a GPU frame packet directly from a read-only `World` snapshot.
+pub def syncGpuFramePacket(w: World, cam: Camera, lighting: SceneLighting, label: String): GpuFramePacket =
+    buildGpuFramePacket(syncRenderScene(w, label), cam, lighting)

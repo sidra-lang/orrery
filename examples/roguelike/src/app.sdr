@@ -1,0 +1,164 @@
+// Cross-Platform Real-Time Roguelike App Controller (`roguelike.app`).
+// Connects `RoguelikeGame` + `InputCapture` + verified `accumAdvance` 60 Hz fixed-step loop +
+// `RoguelikeGpuRenderer` (`three.sdr`) + `RoguelikeHud` (`carafe`) + `AudioBus`.
+// Shared identically by Native macOS Metal (`native_main.sdr`) and WebGPU (`web_main.sdr`).
+
+use std.option.{Option, Some, None}
+use std.math.isFinite
+use three.gpu.GpuHost
+use carafe.paint.FrameBuffers
+use orrery.sim.world.{
+    UNITS_PER_SECOND, FIXED_STEP_UNITS, DEFAULT_MAX_SUBSTEPS,
+    InputFrame, WorldDigest, inputSystem, accumAdvance
+}
+use orrery.view.audio.AudioHost
+use orrery.view.input.{
+    InputCapture, inputCaptureNew, inputCaptureKeyDown, inputCaptureKeyUp,
+    inputCapturePointerMove, inputCapturePointerButton, inputCapturePushAction,
+    inputCaptureFlushFrame, inputCaptureExportFrames
+}
+use orrery.view.hud_model.HudSnapshot
+use roguelike.kernel.RL_PHASE_PLAYING
+use roguelike.game.{
+    RoguelikeGame, roguelikeNew, roguelikePhase, roguelikeStepTick,
+    roguelikeGpuPacket, roguelikeHudSnapshot, roguelikeReplayFrames,
+    roguelikeDigest, roguelikeToggleCamera, roguelikeToggleDebug
+}
+use roguelike.gpu_renderer.{RoguelikeGpuRenderer, rlGpuRendererCreate, rlGpuRendererDraw}
+use roguelike.hud.{
+    RoguelikeHud, HudCallbacks, rlHudCreate, rlHudSync,
+    rlHudPointerMove, rlHudPointerClick, rlHudLastFrame
+}
+
+pub opaque data RoguelikeApp {
+    game: RoguelikeGame,
+    input: InputCapture,
+    gpu: RoguelikeGpuRenderer,
+    hud: RoguelikeHud,
+    accumUnits: Cell Int,
+    viewW: Cell Float,
+    viewH: Cell Float,
+    fpsSmooth: Cell Float,
+    frameCount: Cell Int,
+}
+
+pub def rlAppCreate(
+    seed: Int,
+    viewW: Float,
+    viewH: Float,
+    gpuHost: GpuHost,
+    audioHost: AudioHost,
+    measureTextFn: Option ((String, Int, Float, Int) -> Float)
+): RoguelikeApp = {
+    let game = roguelikeNew(seed, audioHost);
+    let input = inputCaptureNew();
+    let gpu = rlGpuRendererCreate(gpuHost);
+    let hud = rlHudCreate(viewW, viewH, HudCallbacks {
+        onPickUpgrade: (slot) -> {
+            let key = if (slot == 0) "choose_upgrade_0"
+                      else if (slot == 1) "choose_upgrade_1"
+                      else "choose_upgrade_2";
+            inputCapturePushAction(input, inputSystem(key, true))
+        },
+        onRestart: () -> inputCapturePushAction(input, inputSystem("restart", true)),
+        onToggleCamera: () -> inputCapturePushAction(input, inputSystem("toggle_camera", true)),
+        onToggleDebug: () -> inputCapturePushAction(input, inputSystem("toggle_debug", true)),
+    }, measureTextFn);
+
+    RoguelikeApp {
+        game: game,
+        input: input,
+        gpu: gpu,
+        hud: hud,
+        accumUnits: cell 0,
+        viewW: cell viewW,
+        viewH: cell viewH,
+        fpsSmooth: cell 60.0,
+        frameCount: cell 0,
+    }
+}
+
+pub def rlAppResize(app: RoguelikeApp, w: Float, h: Float): Void = {
+    if (isFinite(w) && w >= 64.0) app.viewW <- w;
+    if (isFinite(h) && h >= 64.0) app.viewH <- h
+}
+
+pub def rlAppKeyDown(app: RoguelikeApp, key: String): Void =
+    inputCaptureKeyDown(app.input, key)
+
+pub def rlAppKeyUp(app: RoguelikeApp, key: String): Void =
+    inputCaptureKeyUp(app.input, key)
+
+pub def rlAppPointerMove(app: RoguelikeApp, x: Float, y: Float): Void = {
+    inputCapturePointerMove(app.input, x, y, @(app.viewW), @(app.viewH));
+    rlHudPointerMove(app.hud, x, y)
+}
+
+pub def rlAppPointerDown(app: RoguelikeApp, x: Float, y: Float, button: Int): Void = {
+    inputCapturePointerMove(app.input, x, y, @(app.viewW), @(app.viewH));
+    let modalOpen = roguelikePhase(app.game) != RL_PHASE_PLAYING;
+    // Let Carafe HUD handle clicks on top-right pills or active modal buttons first.
+    let topRightPill = x > @(app.viewW) - 280.0 && y < 115.0;
+    if (modalOpen || topRightPill) {
+        let _ = rlHudPointerClick(app.hud, x, y, modalOpen);
+        ()
+    } else {
+        inputCapturePointerButton(app.input, button, true)
+    }
+}
+
+pub def rlAppPointerUp(app: RoguelikeApp, x: Float, y: Float, button: Int): Void = {
+    inputCapturePointerMove(app.input, x, y, @(app.viewW), @(app.viewH));
+    inputCapturePointerButton(app.input, button, false)
+}
+
+/// Step fixed-timestep simulation (`accumAdvance`) + render `three.sdr` GPU scene + sync `carafe` HUD.
+/// Returns the latest `carafe.paint.FrameBuffers` for transparent overlay compositing.
+pub def rlAppStepAndRender(app: RoguelikeApp, dtSec: Float): Option FrameBuffers = {
+    let dtClamped = if (!isFinite(dtSec) || dtSec <= 0.0) 0.0166667
+                    else if (dtSec > 0.1) 0.1 else dtSec;
+    let instFps = 1.0 / dtClamped;
+    app.fpsSmooth <- @(app.fpsSmooth) * 0.9 + instFps * 0.1;
+    app.frameCount <- @(app.frameCount) + 1;
+
+    let deltaUnits = floatToInt(dtClamped * intToFloat(UNITS_PER_SECOND) + 0.5);
+    let safeDelta = if (deltaUnits < 0) 0 else if (deltaUnits > 1000000) 1000000 else deltaUnits;
+    let res = accumAdvance(@(app.accumUnits), safeDelta, FIXED_STEP_UNITS, DEFAULT_MAX_SUBSTEPS);
+    app.accumUnits <- res.nextAccum;
+
+    let s = cell 0;
+    while (@s < res.steps) {
+        let tick = orrery.sim.world.worldTick(roguelike.game.roguelikeWorld(app.game));
+        let frame = inputCaptureFlushFrame(app.input, tick);
+        let _ = roguelikeStepTick(app.game, frame);
+        s <- @s + 1
+    };
+
+    // Render 3D/2.5D/2D GPU scene via `three.sdr`
+    let pkt = roguelikeGpuPacket(app.game);
+    rlGpuRendererDraw(app.gpu, pkt, @(app.viewW), @(app.viewH));
+
+    // Sync `carafe` reactive HUD & return its latest `FrameBuffers`
+    let snap = roguelikeHudSnapshot(app.game, floatToInt(@(app.fpsSmooth) + 0.5));
+    rlHudSync(app.hud, snap, @(app.viewW), @(app.viewH))
+}
+
+/// Step one explicit `InputFrame` (used for deterministic screenshot captures and replays).
+pub def rlAppStepExplicitFrame(app: RoguelikeApp, frame: InputFrame): Option FrameBuffers = {
+    let _ = roguelikeStepTick(app.game, frame);
+    let pkt = roguelikeGpuPacket(app.game);
+    rlGpuRendererDraw(app.gpu, pkt, @(app.viewW), @(app.viewH));
+    let snap = roguelikeHudSnapshot(app.game, 60);
+    rlHudSync(app.hud, snap, @(app.viewW), @(app.viewH))
+}
+
+/// Verify bit-exact equivalence between the live recorded input stream and a fresh headless `sim` replay.
+pub def rlAppVerifyReplayEquivalence(app: RoguelikeApp): Bool = {
+    let liveDigest = roguelikeDigest(app.game);
+    let recorded = inputCaptureExportFrames(app.input);
+    let replayDigest = roguelikeReplayFrames(orrery.sim.world.worldSeed(roguelike.game.roguelikeWorld(app.game)), recorded);
+    liveDigest == replayDigest
+}
+
+pub def rlAppGame(app: RoguelikeApp): RoguelikeGame = app.game
+pub def rlAppHudFrame(app: RoguelikeApp): Option FrameBuffers = rlHudLastFrame(app.hud)

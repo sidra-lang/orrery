@@ -71,7 +71,14 @@ use orrery.{
     AudioBusConfig, defaultAudioBusConfig, headlessAudioHost,
     audioBusNew, audioBusTrace, audioBusSetMuted, audioBusPlay, audioBusFlush, audioBusFeelReport,
     edgeInsideTri, clampSpanBound, meshBox, meshSphere, meshCapsule, meshPlane,
-    syncRenderScene, renderWorldToPng, renderedFramePngBase64, gpuBackendCompatSummary
+    syncRenderScene, renderWorldToPng, renderedFramePngBase64, gpuBackendCompatSummary,
+    // Phase 3: Input Capture, HUD Model, GPU Scene Packet
+    keyAxisPair, inputBitSet, inputBitHeld, clampNormCoord, normalizeMoveAxis,
+    inputCaptureNew, inputCaptureKeyDown, inputCaptureKeyUp,
+    inputCapturePointerMove, inputCapturePointerButton, inputCaptureFlushFrame,
+    inputCaptureExportFrames, inputCaptureRecordedCount,
+    hudRatioMilli, hudCooldownReadyMilli, hudUpgradeChoiceValid, defaultHudSnapshot,
+    clampGpuInstanceCount, syncGpuFramePacket
 }
 
 def gPassed: Cell Int = cell 0
@@ -754,6 +761,55 @@ def testArgusHttpAndMcpServer(): Void = {
     }
 }
 
+def testPhase3InputHudAndGpuPacket(): Void = {
+    check("input.axis_pair", keyAxisPair(true, false) == 1 && keyAxisPair(false, true) == -1 && keyAxisPair(true, true) == 0);
+    let m1 = inputBitSet(0, 3, true);
+    check("input.bit_set_clear", inputBitHeld(m1, 3) && !inputBitHeld(inputBitSet(m1, 3, false), 3));
+    check("input.clamp_norm", clampNormCoord(-0.5) == 0.0 && clampNormCoord(1.8) == 1.0);
+    let diag = normalizeMoveAxis(1, 1);
+    check("input.normalize_diag", approxEq(diag.x * diag.x + diag.y * diag.y, 1.0, 1.0e-6));
+
+    // Real-time InputCapture -> headless replay bit-exact verification
+    let cap = inputCaptureNew();
+    inputCaptureKeyDown(cap, "d");
+    inputCapturePointerMove(cap, 300.0, 100.0, 400.0, 200.0);
+    inputCapturePointerButton(cap, 0, true);
+    let wLive = worldNew(314);
+    let pLive = worldSpawn2d(wLive, "player", 0.0, 0.0, 0.0, Some(ColCircle(circle(0.0, 0.0, 0.5))), true, 100.0);
+    worldSetPlayer(wLive, pLive, 5.0);
+    let t = cell 0;
+    while (@t < 15) {
+        if (@t == 8) { inputCaptureKeyUp(cap, "d"); inputCaptureKeyDown(cap, "w") };
+        let f = inputCaptureFlushFrame(cap, @t);
+        let _ = worldStepTick(wLive, f);
+        t <- @t + 1
+    };
+    check("input.recorded_frames", inputCaptureRecordedCount(cap) == 15);
+    let wReplay = worldNew(314);
+    let pRep = worldSpawn2d(wReplay, "player", 0.0, 0.0, 0.0, Some(ColCircle(circle(0.0, 0.0, 0.5))), true, 100.0);
+    worldSetPlayer(wReplay, pRep, 5.0);
+    let cur = cell inputCaptureExportFrames(cap);
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(f, rest) -> { let _ = worldStepTick(wReplay, f); cur <- rest },
+        }
+    };
+    check("input.live_vs_replay_digest", worldDigest(wLive) == worldDigest(wReplay));
+
+    // HUD ratio & cooldown kernels
+    check("hud.ratio_milli", hudRatioMilli(50, 100) == 500 && hudRatioMilli(0, 100) == 0 && hudRatioMilli(150, 100) == 1000);
+    check("hud.cd_ready_milli", hudCooldownReadyMilli(0, 60) == 1000 && hudCooldownReadyMilli(60, 60) == 0 && hudCooldownReadyMilli(30, 60) == 500);
+    check("hud.upgrade_valid", hudUpgradeChoiceValid(0, 3) && hudUpgradeChoiceValid(2, 3) && !hudUpgradeChoiceValid(3, 3));
+    let defHud = defaultHudSnapshot();
+    check("hud.default_snapshot", defHud.hp == 100 && defHud.wave == 1);
+
+    // GPU FramePacket sync from World
+    check("gpu.clamp_instances", clampGpuInstanceCount(50, 4096) == 50 && clampGpuInstanceCount(9999, 4096) == 4096);
+    let pkt = syncGpuFramePacket(wLive, camera25d(0.0, 0.0, 16.0, 9.0), defaultLighting2d(), "25d");
+    check("gpu.packet_sync", !pkt.isOrtho2d && vecLen(pkt.instances) == 1 && vecLen(pkt.shadowInstances) == 1)
+}
+
 pub def main(): Void = {
     testMathAndScrub();
     testRngDeterminism();
@@ -765,6 +821,7 @@ pub def main(): Void = {
     testViewPngCameraAndRender();
     testAudioBusAndFeel();
     testArgusHttpAndMcpServer();
+    testPhase3InputHudAndGpuPacket();
     let passed = @gPassed;
     let failed = @gFailed;
     printLn("orrery.sdr spec: " + intToStr(passed) + " passed, " + intToStr(failed) + " failed (MCP schema ~" + intToStr(argusMcpTokenEstimate()) + " tokens)");

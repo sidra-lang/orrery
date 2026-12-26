@@ -1,0 +1,431 @@
+# orrery.sdr
+
+> Pure-Sidra 2D/2.5D/3D AI-Native deterministic game engine
+
+## Argus MCP Toolsets (schema ~583 tokens)
+- `sim.step` [sim]: Advance world N 60Hz ticks with input frames; return digest, trace delta, feel.
+- `sim.batch_run` [sim]: Run K isolated headless worlds in parallel and verify digest determinism.
+- `inspect.entities` [inspect]: Return canonical sorted entity snapshots (2D/2.5D/3D transform, vel, collider, hp).
+- `inspect.input_trace` [inspect]: Return who-ate-input routing trace (modal/menu/gameplay/system/unrouted).
+- `inspect.digest` [inspect]: Return canonical SHA-256 WorldDigest (rng, entities, spatial, combined).
+- `inspect.frame` [inspect]: Capture headless offscreen PNG frame (metadata, frame_hash, optional base64).
+- `critic.feel` [critic]: Run blind feel probe: solid clip anomalies, OOB entities, NaN scrubs, input drops.
+- `critic.diff_replays` [critic]: Pinpoint first replay divergence (tick, entityId, field, expected, actual).
+
+## Module `roguelike.game`
+- `pub def ARENA_HALF_W: Float`
+- `pub def ARENA_HALF_H: Float`
+- `pub def PLAYER_RADIUS: Float`
+- `pub def KNOWN_AUDIO_CLIPS: List String`
+- `pub data EnemyKind`
+- `pub data EnemyRecord`
+- `pub data Projectile`
+- `pub data SlashArc`
+- `pub data Particle`
+- `pub data UpgradeKind`
+- `pub data PlayerStats`
+- `pub data PillarRect`
+- `pub def arenaPillars(): List PillarRect`
+- `pub opaque data RoguelikeGame`
+- `pub def roguelikeNew(seed: Int, host: AudioHost): RoguelikeGame` — Construct a new deterministic Action Roguelike run with explicit `seed` and `AudioHost`.
+- `pub def roguelikeNewHeadless(seed: Int): RoguelikeGame`
+- `pub def roguelikeRestart(g: RoguelikeGame): Void` — Reset the run cleanly to Wave 1 with the same deterministic seed.
+- `pub def roguelikeWorld(g: RoguelikeGame): World`
+- `pub def roguelikeAudio(g: RoguelikeGame): AudioBus`
+- `pub def roguelikePhase(g: RoguelikeGame): Int`
+- `pub def roguelikeWave(g: RoguelikeGame): Int`
+- `pub def roguelikeKills(g: RoguelikeGame): Int`
+- `pub def roguelikeScore(g: RoguelikeGame): Int`
+- `pub def roguelikeStats(g: RoguelikeGame): PlayerStats`
+- `pub def roguelikeUpgradesTaken(g: RoguelikeGame): Int`
+- `pub def roguelikeEnemyCount(g: RoguelikeGame): Int`
+- `pub def roguelikeIsOrtho2d(g: RoguelikeGame): Bool`
+- `pub def roguelikeDebugVisible(g: RoguelikeGame): Bool`
+- `pub def roguelikeDigest(g: RoguelikeGame): WorldDigest`
+- `pub def roguelikeFeelReport(g: RoguelikeGame): FeelReport`
+- `pub def roguelikeAudioFeel(g: RoguelikeGame): AudioFeelReport`
+- `pub def roguelikeToggleCamera(g: RoguelikeGame): Bool`
+- `pub def roguelikeToggleDebug(g: RoguelikeGame): Bool`
+- `pub def roguelikePickUpgrade(g: RoguelikeGame, choiceIdx: Int): Bool` — Apply one of the 3 drafted upgrades (indices `0`, `1`, `2`), close modal, and start next wave.
+- `pub def roguelikeStepTick(g: RoguelikeGame, frame: InputFrame): WorldDigest` — Advance the entire roguelike simulation by exactly ONE deterministic 60 Hz tick using `frame`, routing inputs through `orrery.sim.world.worldStepTick` (`who-ate-input`).
+- `pub def roguelikeReplayFrames(seed: Int, frames: List InputFrame): WorldDigest` — Replay a recorded list of `InputFrame`s from scratch on a fresh headless run and return the final `WorldDigest`.
+- `pub def roguelikeCamera(g: RoguelikeGame): Camera`
+- `pub def roguelikeLighting(): SceneLighting`
+- `pub def roguelikeHudSnapshot(g: RoguelikeGame, fpsInt: Int): HudSnapshot` — Build the pure-Sidra `HudSnapshot` consumed by the `carafe` GPU HUD layer.
+- `pub def roguelikeGpuPacket(g: RoguelikeGame): GpuFramePacket` — Build the GPU draw packet consumed by `three.sdr` (WebGPU & Apple Metal).
+- `pub def roguelikeRenderSoftwarePng(g: RoguelikeGame, width: Int, height: Int): RenderedFrame` — Render a deterministic headless software PNG frame (for Argus `/frame.png` & CI baseline).
+- `pub def roguelikeBotDecideFrame(g: RoguelikeGame): InputFrame` — Compute one deterministic `InputFrame` for an autonomous Argus playtest bot: kites nearest enemy, dodges incoming projectiles with dash, slashes & fires bolts, and picks upgrade 0/1/2 when wave clears!
+
+## Module `roguelike.kernel`
+- `pub def RL_PHASE_PLAYING: Int`
+- `pub def RL_PHASE_UPGRADE: Int`
+- `pub def RL_PHASE_GAMEOVER: Int`
+- `pub def RL_MAX_HP_CAP: Int`
+- `pub def RL_MIN_ATTACK_CD: Int`
+- `pub def RL_MIN_DASH_CD: Int`
+- `pub verified def rlClampHp(hp: Int, maxHp: Int): Int` — Clamp HP strictly into `[0, maxHp]`.
+- `pub verified def rlApplyDamage(hp: Int, maxHp: Int, dmg: Int, invulnTicks: Int): Int` — Apply damage respecting invulnerability frames (`invulnTicks > 0` blocks all damage). Guarantees `0 <= nextHp <= hp <= maxHp` and strict decrease when vulnerable and `dmg > 0 && hp > 0`.
+- `pub verified def rlApplyHeal(hp: Int, maxHp: Int, amount: Int): Int` — Apply healing clamped strictly at `maxHp`.
+- `pub verified def rlTickTimer(rem: Int): Int` — Monotonically tick any cooldown/invulnerability/hitstop counter down toward `0`.
+- `pub verified def rlCanDash(dashCd: Int, phaseCode: Int, hp: Int): Bool` — Verified dash trigger gate: allowed iff active play, alive, and cooldown ready.
+- `pub verified def rlCanAttack(attackCd: Int, phaseCode: Int, hp: Int): Bool` — Verified attack trigger gate: allowed iff active play, alive, and cooldown ready.
+- `pub verified def rlWaveEnemyCount(wave: Int): Int` — Deterministic wave enemy budget (`3 <= count <= 18` for every `wave >= 1`).
+- `pub verified def rlNextPhaseOnTick(phaseCode: Int, aliveEnemies: Int, hp: Int): Int` — Pure phase transition at end of a combat tick. - `hp == 0` forces `GameOver (2)`. - `Playing (0)` with `aliveEnemies == 0 && hp > 0` enters `UpgradeDraft (1)`. - Otherwise retains current phase.
+- `pub verified def rlCanPickUpgrade(phaseCode: Int, choiceIdx: Int): Bool` — Verified upgrade choice admission (`phase == UpgradeDraft && 0 <= choiceIdx < 3`).
+- `pub verified def rlModalOpenForPhase(phaseCode: Int): Bool` — Verified modal-open predicate: UpgradeDraft and GameOver strictly hold modal focus.
+- `pub verified def rlUpgradeMaxHp(maxHp: Int, bonus: Int): Int` — Verified upgrade stat clamps (prevent overflow, zero cooldowns, or negative stats).
+- `pub verified def rlUpgradeCooldown(curCd: Int, delta: Int, minCd: Int): Int`
+- `pub verified def rlUpgradeDamage(curDmg: Int, bonus: Int): Int`
+- `pub verified def rlClampArenaCoord(pos: Float, halfExtent: Float, radius: Float): Float` — Clamp an entity axis coordinate strictly inside `[-limit, +limit]` (`limit = halfExtent - radius`), scrubbing any NaN/Inf to `0.0`.
+
+## Module `orrery.view.gpu`
+- `pub data GpuMeshKind`
+- `pub data GpuInstance`
+- `pub data GpuFramePacket`
+- `pub verified def clampGpuInstanceCount(count: Int, maxSlots: Int): Int` — Verified instance budget clamp so GPU uniform buffers never overflow fixed slots.
+- `pub def buildGpuFramePacket(scene: RenderScene, cam: Camera, lighting: SceneLighting): GpuFramePacket` — Build a `GpuFramePacket` from a read-only `RenderScene` and `Camera`. Maps Orrery's unified `(x, y, z_elev)` 2D/2.5D arena coordinates into right-handed Y-up GPU space: gpuX = pos.x, gpuY = pos.z (elevation), gpuZ = -pos.y (north = -Z).
+- `pub def syncGpuFramePacket(w: World, cam: Camera, lighting: SceneLighting, label: String): GpuFramePacket` — Build a GPU frame packet directly from a read-only `World` snapshot.
+
+## Module `orrery.view.hud_model`
+- `pub verified def hudRatioMilli(cur: Int, maxVal: Int): Int` — Verified bar fill ratio in milli-units `[0, 1000]` for HP / cooldown / progress bars.
+- `pub verified def hudCooldownReadyMilli(remainingTicks: Int, maxTicks: Int): Int` — Verified cooldown readiness ratio in milli-units `[0, 1000]` (`1000` = ready, `0` = just fired).
+- `pub verified def hudUpgradeChoiceValid(idx: Int, choiceCount: Int): Bool` — Verified 3-choice upgrade index admission gate (`0 <= idx < choiceCount`).
+- `pub data HudPhase`
+- `pub data HudUpgradeCard`
+- `pub data HudDebugSnapshot`
+- `pub data HudSnapshot`
+- `pub def defaultHudDebug(): HudDebugSnapshot`
+- `pub def defaultHudSnapshot(): HudSnapshot`
+
+## Module `orrery.view.input`
+- `pub verified def keyAxisPair(posHeld: Bool, negHeld: Bool): Int` — Verified binary key-pair axis combination: `(pos ? 1 : 0) - (neg ? 1 : 0)` in `{-1, 0, 1}`.
+- `pub verified def inputBitSet(mask: Int, bitIdx: Int, down: Bool): Int` — Verified bitmask flag setter (`bitIdx` in `0..30`).
+- `pub verified def inputBitHeld(mask: Int, bitIdx: Int): Bool` — Verified bitmask flag query (`bitIdx` in `0..30`).
+- `pub verified def clampNormCoord(v: Float): Float` — Verified normalized pointer coordinate clamp into `[0.0, 1.0]` with NaN/Inf scrub.
+- `pub def normalizeMoveAxis(ax: Int, ay: Int): Vec2` — Deterministic diagonal-safe 8-way move vector normalization (unit length or `(0, 0)`).
+- `pub def normalizeAimDir(dx: Float, dy: Float): Vec2` — Normalize an arbitrary finite 2D aim delta into a unit vector (or fallback `(1, 0)`).
+- `pub def KEY_BIT_UP: Int`
+- `pub def KEY_BIT_DOWN: Int`
+- `pub def KEY_BIT_LEFT: Int`
+- `pub def KEY_BIT_RIGHT: Int`
+- `pub def KEY_BIT_ATTACK: Int`
+- `pub def KEY_BIT_DASH: Int`
+- `pub opaque data InputCapture` — Real-time keyboard/pointer state accumulator + deterministic `InputFrame` recorder.
+- `pub def inputCaptureNew(): InputCapture`
+- `pub def inputCaptureSetRecording(cap: InputCapture, enabled: Bool): Void`
+- `pub def inputCaptureClearRecorded(cap: InputCapture): Void`
+- `pub def inputCaptureResetHeld(cap: InputCapture): Void`
+- `pub def inputCaptureKeyDown(cap: InputCapture, key: String): Void` — Record a host key-down event (normalized across Web KeyboardEvent.key and macOS AppKit).
+- `pub def inputCaptureKeyUp(cap: InputCapture, key: String): Void` — Record a host key-up event.
+- `pub def inputCapturePointerMove(cap: InputCapture, px: Float, py: Float, viewW: Float, viewH: Float): Void` — Update pointer position in viewport pixels (stored canonically in `[0, 1]` + aim delta from center).
+- `pub def inputCapturePointerButton(cap: InputCapture, button: Int, down: Bool): Void` — Record primary/secondary mouse button press/release (button 0 = attack, button 2 = dash).
+- `pub def inputCapturePushAction(cap: InputCapture, act: InputAction): Void` — Inject an explicit system or UI command (e.g. Carafe HUD button click for upgrade/restart).
+- `pub def inputCaptureAimDir(cap: InputCapture): Vec2`
+- `pub def inputCaptureFlushFrame(cap: InputCapture, tick: Int): InputFrame` — Flush current held movement + pending edge-triggered actions into one canonical `InputFrame` for `tick`, appending to the internal deterministic replay log when recording is enabled.
+- `pub def inputCaptureExportFrames(cap: InputCapture): List InputFrame` — Export all recorded real-time `InputFrame`s for deterministic headless `sim` replay verification.
+- `pub def inputCaptureRecordedCount(cap: InputCapture): Int`
+
+## Module `orrery.view.viewport`
+- `pub verified def edgeInsideTri(e0: Float, e1: Float, e2: Float): Bool` — Verified triangle edge-function containment test (CCW or CW winding).
+- `pub verified def clampSpanBound(v: Int, limit: Int): Int` — Verified 2D rectangle bounding clamp for safe scanline rasterization.
+- `pub data Tri3`
+- `pub data Mesh3`
+- `pub def meshBox(hx: Float, hy: Float, hz: Float): Mesh3` — Procedural axis-aligned box centered at origin with half-extents `(hx, hy, hz)`.
+- `pub def meshSphere(radius: Float, segU: Int, segV: Int): Mesh3` — Procedural UV sphere centered at origin.
+- `pub def meshCapsule(halfH: Float, radius: Float, segU: Int, segCap: Int): Mesh3` — Procedural vertical capsule connecting `(0, -halfH, 0)` and `(0, +halfH, 0)`.
+- `pub def meshPlane(hx: Float, hz: Float): Mesh3` — Procedural horizontal ground plane centered at origin with half-extents `(hx, hz)`.
+- `pub data DrawKind`
+- `pub data RenderItem`
+- `pub data RenderScene`
+- `pub data RenderedFrame`
+- `pub def syncRenderScene(w: World, label: String): RenderScene` — Extract a strictly read-only `RenderScene` snapshot from `w` in canonical entity order.
+- `pub def computeFrameHash(rgba: Bytes): String` — Compute deterministic SHA-256 digest of a raw RGBA8 framebuffer.
+- `pub def renderSceneToPng(` — Render a `RenderScene` headlessly to RGBA8 + valid RFC 2083 PNG + SHA-256 `frameHash`.
+- `pub def renderWorldToPng(` — Render directly from a read-only `World` snapshot to a valid PNG frame.
+- `pub def renderedFramePngBase64(frame: RenderedFrame): String` — Encode a rendered PNG frame as RFC 4648 Base64 (for JSON / MCP `inspect.frame`).
+- `pub def gpuBackendCompatSummary(): String` — Verified compatibility summary for optional GPU backends (`three.sdr` + `carafe`).
+
+## Module `orrery.view.audio`
+- `pub verified def audioClampMilli(v: Int, lo: Int, hi: Int): Int` — Clamp an audio milli-unit value (`1000 == 1.0`) into `[lo, hi]`.
+- `pub verified def audioVoiceAllowed(activeVoices: Int, maxVoices: Int): Bool` — Verified voice-cap admission check (`activeVoices < maxVoices`).
+- `pub verified def audioMixGainMilli(volumeMilli: Int, masterMilli: Int, attenMilli: Int, muted: Bool): Int` — Verified gain attenuation in milli-units (`1000 == 1.0`). Returns `0` when muted; otherwise exact scaled product bounded to `[0, 4000]`.
+- `pub verified def audioIsClippingMilli(peakMilli: Int, thresholdMilli: Int): Bool` — Verified clipping detector (`peakMilli > thresholdMilli`, default threshold `1000 == 0 dBFS`).
+- `pub def audioSpatialAtten(listenerPos: Vec3, sourcePos: Vec3, maxHearDist: Float): Float` — Compute linear inverse-distance spatial attenuation in `[0.0, 1.0]`.
+- `pub def audioStereoPan(listenerPos: Vec3, sourcePos: Vec3, maxHearDist: Float): Float` — Compute stereo pan `[-1.0, 1.0]` from horizontal source offset relative to listener.
+- `pub data AudioEvent`
+- `pub data AudioBusConfig`
+- `pub def defaultAudioBusConfig(): AudioBusConfig`
+- `pub data AudioHost` — Minimal dual-platform audio host shim interface (Apple `AVAudioEngine` / Web `WebAudio` / headless mock).
+- `pub def headlessAudioHost(): AudioHost`
+- `pub opaque data AudioBus` — Opaque deterministic AudioBus owning its voice pool, event queue, trace, and feel counters.
+- `pub def audioBusNew(cfg: AudioBusConfig, host: AudioHost): AudioBus`
+- `pub def audioBusConfig(bus: AudioBus): AudioBusConfig`
+- `pub def audioBusBackend(bus: AudioBus): String`
+- `pub def audioBusTrace(bus: AudioBus): List AudioEvent`
+- `pub def audioBusSetListener(bus: AudioBus, pos: Vec3): Void`
+- `pub def audioBusSetMuted(bus: AudioBus, muted: Bool): Void`
+- `pub def audioBusSetMaster(bus: AudioBus, volume: Float): Void`
+- `pub def audioBusPlay(` — Queue a deterministic SFX trigger (spatial or 2D non-spatial) and record its `AudioTrace`.
+- `pub def audioBusFlush(bus: AudioBus): Int` — Flush pending events to the active `AudioHost` and update peak/clipping/silence feel metrics.
+- `pub def audioBusStopAll(bus: AudioBus): Void`
+- `pub def audioBusFeelReport(bus: AudioBus): AudioFeelReport` — Produce a structured `AudioFeelReport` for Argus blind feel probing (`GET /feel`).
+
+## Module `orrery.view.camera`
+- `pub verified def clampViewportDim(dim: Int, minDim: Int, maxDim: Int): Int` — Clamp requested framebuffer dimension into `[minDim, maxDim]` (prevents OOM / zero-sized targets).
+- `pub verified def clampPixelCoord(px: Int, extent: Int): Int` — Verified pixel coordinate clamping (`0 <= px < extent`).
+- `pub verified def depthTestPass(newZ: Float, curZ: Float): Bool` — Verified normalized `[0, 1]` depth buffer write gate (`near < far`).
+- `pub verified def fogFactorLinear(dist: Float, fogStart: Float, fogEnd: Float): Float` — Verified linear distance fog blend factor clamped to `[0.0, 1.0]`.
+- `pub def ndcToScreenX(ndcX: Float, width: Int): Float` — Verified NDC-to-screen integer pixel mapping (`[-1, 1]` -> `[0, extent - 1]`).
+- `pub def ndcToScreenY(ndcY: Float, height: Int): Float` — Verified NDC-to-screen integer pixel mapping (`+1` top -> `0`, `-1` bottom -> `height`).
+- `pub data ColorRgb`
+- `pub def rgb(r: Float, g: Float, b: Float): ColorRgb`
+- `pub def rgbLerp(a: ColorRgb, b: ColorRgb, t: Float): ColorRgb`
+- `pub data DirectionalLight`
+- `pub data AmbientLight`
+- `pub data FogParams`
+- `pub data SceneLighting`
+- `pub def defaultLighting2d(): SceneLighting`
+- `pub def defaultLighting3d(): SceneLighting`
+- `pub def shadeSurface(` — Evaluate flat/Lambertian directional + ambient shading with subtle rim lift and optional fog.
+- `pub data CameraMode`
+- `pub data Camera`
+- `pub data ProjectedPoint`
+- `pub def camera2d(centerX: Float, centerY: Float, viewWidth: Float, viewHeight: Float): Camera`
+- `pub def camera25d(centerX: Float, centerY: Float, viewWidth: Float, viewHeight: Float): Camera`
+- `pub def camera3d(pos: Vec3, target: Vec3, fovYRad: Float, near: Float, far: Float): Camera`
+- `pub data CameraBasis`
+- `pub def cameraBasis(cam: Camera): CameraBasis`
+- `pub def cameraProjectPoint(cam: Camera, pt: Vec3, width: Int, height: Int): ProjectedPoint` — Project a world-space 3D point into viewport pixel coordinates + normalized `[0, 1]` depth.
+- `pub data Mat4` — Pure column-major 4x4 matrix view+proj helper (ready for `three.sdr` GPU backend bridge).
+- `pub def cameraViewMatrix(cam: Camera): Mat4`
+- `pub def cameraProjMatrix(cam: Camera, aspect: Float): Mat4`
+- `pub data BoneDef` — Lightweight bone slot for future procedural rig/animation binding.
+- `pub data Skeleton` — Skeleton extension slot (metadata + rest pose hierarchy).
+- `pub data AnimKeyframe` — Single keyframe sample targeting a bone index (or root offset).
+- `pub data AnimationClip` — Lightweight animation clip extension slot.
+- `pub data AnimSample` — Sampled pose output from an `AnimationClip` slot.
+- `pub def emptySkeleton(name: String): Skeleton`
+- `pub def skeletonBoneCount(skel: Skeleton): Int`
+- `pub def staticClip(name: String): AnimationClip`
+- `pub def animSampleClip(clip: AnimationClip, timeSec: Float): AnimSample` — Evaluate a lightweight `AnimationClip` slot at `timeSec` via piecewise-linear interpolation.
+
+## Module `orrery.argus.server`
+- `pub verified def clampHttpFrameDim(reqDim: Int, defaultDim: Int, maxDim: Int): Int` — Clamp requested HTTP `frame.png` dimensions into `[16, maxDim]` (prevents OOM).
+- `pub verified def contentLengthAllowed(len: Int, maxBody: Int): Bool` — Verified Content-Length admission gate (`0 <= len <= maxBody`).
+- `pub data HttpRequest`
+- `pub data HttpResponse`
+- `pub def handleMcpMessage(w: World, hooks: ArgusHooks, rawLine: String): Option String` — Handle one JSON-RPC 2.0 MCP message; returns `None` for notifications.
+- `pub def runMcpStdioServer(w: World, hooks: ArgusHooks): Void` — Run the live stdio JSON-RPC 2.0 MCP server loop (clean stdout protocol only).
+- `pub def handleHttpRequest(` — Route a parsed HTTP request against `w` and `hooks`. Returns `(response, shouldStop)`.
+- `pub def serveArgusHttp(` — Bind and serve the loopback Argus HTTP/1.1 API on `host:port`. `maxRequests == 0` runs indefinitely until `POST /shutdown`.
+
+## Module `orrery.argus.introspect`
+- `pub data EntityInfo`
+- `pub data ClipAnomaly`
+- `pub data OobAnomaly`
+- `pub data FeelReport`
+- `pub data AudioFeelReport` — Optional audio feel snapshot injected from Layer 3 (`orrery.view.audio`).
+- `pub data ArgusFrameData` — Read-only offscreen frame payload returned by a Layer 3 render provider hook.
+- `pub data ArgusHooks` — Inversion-of-control hooks allowing Layer 2 (`argus`) to expose `frame.png` and audio feel diagnostics without ever importing Layer 3 (`view`).
+- `pub def emptyArgusHooks(): ArgusHooks`
+- `pub data StepReport`
+- `pub data McpParam`
+- `pub data McpTool`
+- `pub verified def estimateTokensFromChars(chars: Int): Int` — Conservative 4-chars-per-token ceiling estimate (`ceil(chars / 4)`).
+- `pub def argusGetEntities(w: World): List EntityInfo` — Deterministic canonical list of all alive entities.
+- `pub def argusGetInputTrace(w: World): List InputTraceEntry` — Complete who-ate-input routing log recorded by `w`.
+- `pub def argusGetFeelReport(w: World): FeelReport` — Blind feel / sanity probe: detects solid interpenetration (clipping), out-of-bounds entities, NaN/Inf scrubs, and unrouted or UI-intercepted inputs.
+- `pub def argusStep(w: World, n: Int, inputs: List InputFrame): StepReport` — Atomic headless step: advance `w` by `n` deterministic 60 Hz ticks with `inputs`, returning the resulting `WorldDigest`, newly emitted input trace entries, and `FeelReport`.
+- `pub def argusDiffReplays(expected: ReplayLog, actual: ReplayLog): Option ReplayDivergence` — Pinpoint divergence diagnosis between two recorded replays.
+- `pub def valueToJson(v: Value): String` — Serialize a `std.codec.Value` into compact RFC 8259 JSON.
+- `pub def parseJson(raw: String): Result Value String` — Parse an RFC 8259 JSON string into `std.codec.Value`.
+- `pub def entityIdToValue(id: EntityId): Value`
+- `pub def digestToValue(d: WorldDigest): Value`
+- `pub def entityInfoToValue(e: EntityInfo): Value`
+- `pub def inputTraceToValue(tr: InputTraceEntry): Value`
+- `pub def feelReportToValue(f: FeelReport): Value`
+- `pub def audioFeelReportToValue(a: AudioFeelReport): Value`
+- `pub def feelReportWithAudioToValue(f: FeelReport, audio: Option AudioFeelReport): Value`
+- `pub def stepReportToValue(r: StepReport): Value`
+- `pub def replayDivergenceToValue(d: ReplayDivergence): Value`
+- `pub def decodeInputFrames(v: Value): List InputFrame`
+- `pub def argusMcpTools(): List McpTool` — Frozen Argus MCP tool catalog partitioned into 3 low-token toolsets (`< 2k` tokens total).
+- `pub def argusMcpToolsetTools(toolset: String): List McpTool`
+- `pub def argusMcpSchemaValue(): Value`
+- `pub def argusMcpSchemaJson(): String`
+- `pub def argusMcpTokenEstimate(): Int` — Estimated token count of the full Argus MCP tool schema (guaranteed < 2000 tokens).
+- `pub def argusDispatchMcpTool(w: World, toolName: String, argsJson: String): Result String String` — Dispatch an Argus MCP tool call directly against `w` using pure-Sidra JSON I/O.
+- `pub def argusDispatchMcpToolWithHooks(` — Dispatch an Argus MCP tool call with Layer 3 inversion-of-control hooks (enabling `inspect.frame` and audio feel probes without upward DAG imports).
+- `pub def generateLlmsTxt(` — Generate an AI-ready `llms.txt` index directly from Sidra source modules + Argus MCP catalog.
+
+## Module `orrery.sim.world`
+- `pub def TICK_RATE_HZ: Int`
+- `pub def UNITS_PER_SECOND: Int`
+- `pub def FIXED_STEP_UNITS: Int`
+- `pub def FIXED_DT: Float`
+- `pub def DEFAULT_MAX_SUBSTEPS: Int`
+- `pub def ROUTE_NONE: Int`
+- `pub def ROUTE_SYSTEM: Int`
+- `pub def ROUTE_MODAL: Int`
+- `pub def ROUTE_MENU: Int`
+- `pub def ROUTE_GAMEPLAY: Int`
+- `pub data EntityId` — Generational handle: `slot` indexes the table, `gen >= 1` invalidates stale handles.
+- `pub data SlotMeta`
+- `pub data SlotFreeResult`
+- `pub verified def entityId(slot: Int, gen: Int): EntityId`
+- `pub verified def entityIdPack(slot: Int, gen: Int): Int` — Bijective 60-bit packing of `(slot, gen)` into a single non-negative 64-bit `Int`.
+- `pub verified def entityIdUnpack(packed: Int): EntityId` — Inverse unpacking of `entityIdPack`.
+- `pub verified def slotIsAliveMeta(meta: SlotMeta, gen: Int): Bool` — Pure generational slot liveness check (Single Source of Truth).
+- `pub verified def slotAllocMeta(meta: SlotMeta): SlotMeta` — Pure generational slot allocation / reuse transition (monotonically advances `gen`).
+- `pub verified def slotFreeMeta(meta: SlotMeta, gen: Int): SlotFreeResult` — Pure generational slot free transition (idempotent on stale handles or double-free).
+- `pub data AccumStepResult`
+- `pub verified def accumAdvance(` — Exact integer fixed-step accumulator transition with spiral-of-death cap. Proves bounded sub-steps, normalized remainder `[0, stepUnits)`, and exact unit conservation (`accumUnits + deltaUnits == steps * stepUnits + nextAccum`) whenever unclamped.
+- `pub verified def routeInputKernel(` — Priority hierarchy: System (1) > Modal (2) > Menu (3) > Gameplay (4) > Unrouted (0).
+- `pub verified def firstDivergentIdx(a: Vec Int, b: Vec Int): Option Int` — Find the smallest index `k` where `a` and `b` diverge (either element mismatch or length end). Proves `None` iff equal length (and all elements matched), and `Some(k)` strictly bounds `k` to the first differing position or shorter length.
+- `pub data InputAction`
+- `pub data InputFrame`
+- `pub data InputConsumer`
+- `pub data InputTraceEntry`
+- `pub data WorldBounds`
+- `pub data Entity`
+- `pub data WorldDigest`
+- `pub data EntitySnapshot`
+- `pub data TickRecord`
+- `pub data ReplayLog`
+- `pub data ReplayDivergence`
+- `pub opaque data World` — Complete isolated deterministic simulation world. Owns its PRNG, generational entity pool, 60 Hz accumulator, input trace, and replay log.
+- `pub def inputAction(key: String, pressed: Bool): InputAction`
+- `pub def inputMove(dx: Float, dy: Float): InputAction`
+- `pub def inputSystem(key: String, pressed: Bool): InputAction`
+- `pub def inputFrame(tick: Int, actions: List InputAction): InputFrame`
+- `pub def worldNew(seed: Int): World`
+- `pub def worldSeed(w: World): Int`
+- `pub def worldTick(w: World): Int`
+- `pub def worldAccumUnits(w: World): Int`
+- `pub def worldRng(w: World): RngState`
+- `pub def worldAliveCount(w: World): Int`
+- `pub def worldNonfiniteScrubbed(w: World): Int`
+- `pub def worldBounds(w: World): WorldBounds`
+- `pub def worldPlayerId(w: World): Option EntityId`
+- `pub def worldModal(w: World): Option String`
+- `pub def worldMenu(w: World): Option String`
+- `pub def worldSetBounds(w: World, box: Aabb3): Void`
+- `pub def worldSetBounds2d(w: World, box2: Aabb2): Void`
+- `pub def worldSetResolveCollisions(w: World, enabled: Bool): Void`
+- `pub def worldSetRecording(w: World, enabled: Bool): Void`
+- `pub def worldSetPlayer(w: World, id: EntityId, speed: Float): Void`
+- `pub def worldOpenModal(w: World, name: String): Void`
+- `pub def worldCloseModal(w: World): Void`
+- `pub def worldOpenMenu(w: World, name: String): Void`
+- `pub def worldCloseMenu(w: World): Void`
+- `pub def worldNextRngInt(w: World): Int`
+- `pub def worldNextRngFloat01(w: World): Float`
+- `pub def worldNextRngRangeInt(w: World, lo: Int, hi: Int): Int`
+- `pub def worldSpawnEntity(` — Spawn an entity with full 3D Transform, scrubbing any non-finite input lanes.
+- `pub def worldSpawn2d(` — Convenience 2D entity constructor (`z = 0, rotZ`).
+- `pub def worldSpawn25d(` — Convenience 2.5D entity constructor (`(x, y)` + elevation `z` + layer).
+- `pub def worldSpawn3d(` — Convenience 3D entity constructor.
+- `pub def worldIsAlive(w: World, id: EntityId): Bool`
+- `pub def worldDespawn(w: World, id: EntityId): Bool`
+- `pub def worldGetEntity(w: World, id: EntityId): Option Entity`
+- `pub def worldUpdateEntity(w: World, id: EntityId, f: (Entity) -> Entity): Bool` — Replace entity state (scrubbing non-finite fields and incrementing `nonfiniteScrubbed`).
+- `pub def worldSetVel(w: World, id: EntityId, vel: Vec3): Bool`
+- `pub def worldSetPos(w: World, id: EntityId, pos: Vec3): Bool`
+- `pub def worldEntitiesSorted(w: World): Vec Entity` — Return all alive entities in strictly canonical ascending `slot` order.
+- `pub def entityWorldCollider(e: Entity): Option Collider`
+- `pub def entityWorldBounds3(e: Entity): Option Aabb3` — 3D world-space AABB for `e`, preserving `e.transform.pos.z` elevation for 2D/2.5D colliders.
+- `pub def worldBuildGrid2(w: World, cellSize: Float): Grid2`
+- `pub def worldBuildBvh3(w: World): Bvh3`
+- `pub def worldRaycast3(w: World, ray: Ray3, maxT: Float): Option (EntityId, RayHit)` — Deterministic 3D raycast against all entities in `w` accelerated by `Bvh3`.
+- `pub def worldRaycast2(w: World, ray: Ray2, maxT: Float, cellSize: Float): Option (EntityId, RayHit)` — Deterministic 2D raycast against all entities in `w` accelerated by `Grid2`.
+- `pub def worldInputTrace(w: World): Vec InputTraceEntry`
+- `pub def worldDigest(w: World): WorldDigest` — Compute canonical subsystem and combined SHA-256 digests of `w`.
+- `pub def worldStepTick(w: World, frame: InputFrame): WorldDigest` — Advance the simulation by exactly one deterministic 60 Hz tick with `frame`.
+- `pub def worldAdvanceTime(w: World, deltaUnits: Int, actions: List InputAction): Int` — Advance the world by `deltaUnits` (where 1000 units = 1 exact 60 Hz tick), running the verified `accumAdvance` kernel and stepping the world `steps` times.
+- `pub def worldExportReplay(w: World): ReplayLog` — Export the recorded `ReplayLog` of this world.
+- `pub def replayDiff(expected: ReplayLog, actual: ReplayLog): Option ReplayDivergence` — Pinpoint the exact first divergence `(tick, entityId, field, expected, actual)` between two replays. Uses the verified `firstDivergentIdx` kernel on the tick digest stream as Single Source of Truth.
+
+## Module `orrery.sim.math`
+- `pub def pi(): Float`
+- `pub def tau(): Float`
+- `pub verified def canonicalZero(x: Float): Float` — Canonicalize `-0.0` to `+0.0` so bit-level hashing (`floatToBits64`) is invariant under IEEE-754 signed zero.
+- `pub def floatCanonicalBits(x: Float): Int` — Canonical IEEE-754 64-bit bit pattern after `-0.0` -> `+0.0` and NaN normalization.
+- `pub verified def scrubFloat(x: Float, fallback: Float): Float` — Deterministic NaN/Inf scrub: replaces any non-finite value with `fallback`, preserves finite values (canonicalizing `-0.0` to `+0.0`).
+- `pub verified def scrubCountFloat(x: Float): Int` — Count whether `x` required non-finite scrubbing (`1` if NaN/±Inf, `0` if finite).
+- `pub verified def clampFloat(x: Float, lo: Float, hi: Float): Float` — Clamp finite `x` into `[lo, hi]`, scrubbing non-finite inputs to `lo`.
+- `pub def minF(a: Float, b: Float): Float`
+- `pub def maxF(a: Float, b: Float): Float`
+- `pub def lerpF(a: Float, b: Float, t: Float): Float`
+- `pub data Vec2`
+- `pub data Vec3`
+- `pub data Quat`
+- `pub data Transform` — Unified 3D Transform with zero-cost 2D (`z = 0, rotZ`) and 2.5D (`z = elevation`) views.
+- `pub data ScrubVec3`
+- `pub data ScrubQuat`
+- `pub data ScrubTransform`
+- `pub verified def vec2(x: Float, y: Float): Vec2`
+- `pub verified def vec2Zero(): Vec2`
+- `pub def dot2(a: Vec2, b: Vec2): Float`
+- `pub def cross2(a: Vec2, b: Vec2): Float`
+- `pub def len2Sq(v: Vec2): Float`
+- `pub def len2(v: Vec2): Float`
+- `pub def dist2(a: Vec2, b: Vec2): Float`
+- `pub def perp2(v: Vec2): Vec2`
+- `pub def normalize2(v: Vec2): Vec2`
+- `pub def rotate2(v: Vec2, rad: Float): Vec2`
+- `pub def lerp2(a: Vec2, b: Vec2, t: Float): Vec2`
+- `pub verified def vec3(x: Float, y: Float, z: Float): Vec3`
+- `pub verified def vec3Zero(): Vec3`
+- `pub verified def vec3One(): Vec3`
+- `pub verified def vec3From2(v: Vec2, z: Float): Vec3`
+- `pub verified def vec3To2(v: Vec3): Vec2`
+- `pub def dot3(a: Vec3, b: Vec3): Float`
+- `pub def cross3(a: Vec3, b: Vec3): Vec3`
+- `pub def len3Sq(v: Vec3): Float`
+- `pub def len3(v: Vec3): Float`
+- `pub def dist3(a: Vec3, b: Vec3): Float`
+- `pub def normalize3(v: Vec3): Vec3`
+- `pub def lerp3(a: Vec3, b: Vec3, t: Float): Vec3`
+- `pub verified def quat(x: Float, y: Float, z: Float, w: Float): Quat`
+- `pub verified def quatIdentity(): Quat`
+- `pub def quatNormSq(q: Quat): Float`
+- `pub def quatNormalize(q: Quat): Quat`
+- `pub def quatConjugate(q: Quat): Quat`
+- `pub def quatFromAxisAngle(axis: Vec3, rad: Float): Quat`
+- `pub def quatFromAxisZ(rotZ: Float): Quat` — Zero-cost 2D rotation around the +Z axis (`rotZ` in radians).
+- `pub def quatToRotZ(q: Quat): Float` — Extract planar +Z rotation angle (radians) from a quaternion.
+- `pub def quatMul(a: Quat, b: Quat): Quat`
+- `pub def quatRotateVec3(q: Quat, v: Vec3): Vec3` — Rotate 3D vector `v` by unit quaternion `q`: `v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v)`.
+- `pub verified def transformIdentity(): Transform`
+- `pub def transform2d(x: Float, y: Float, rotZ: Float): Transform` — Pure 2D transform (`z = 0`, planar rotation `rotZ`).
+- `pub def transform25d(x: Float, y: Float, z: Float, rotZ: Float): Transform` — 2.5D transform (planar `(x, y)` + depth/elevation `z` + planar rotation `rotZ`).
+- `pub verified def transform3d(pos: Vec3, rot: Quat, scale: Vec3): Transform` — Full 3D transform.
+- `pub verified def transformPos2(t: Transform): Vec2`
+- `pub def transformRotZ(t: Transform): Float`
+- `pub verified def transformSetPos2(t: Transform, p: Vec2): Transform` — Update planar `(x, y)` while preserving `z` elevation (essential for 2.5D layering).
+- `pub def transformTranslate2(t: Transform, delta: Vec2): Transform`
+- `pub def transformTranslate3(t: Transform, delta: Vec3): Transform`
+- `pub def transformPoint(t: Transform, localPt: Vec3): Vec3`
+- `pub def transformCompose(parent: Transform, child: Transform): Transform`
+- `pub verified def scrubVec3(v: Vec3, fallback: Float): ScrubVec3` — Scrub every non-finite lane of `v` to `fallback` and return exact scrub count `[0, 3]`.
+- `pub verified def scrubQuat(q: Quat): ScrubQuat` — Scrub every non-finite lane of `q` (resets to identity quaternion if all zero/corrupt), returning exact non-finite lane count `[0, 4]`.
+- `pub verified def scrubTransform(t: Transform): ScrubTransform` — Scrub all 10 float lanes of `Transform` (`pos` -> `0.0`, `rot` -> identity, `scale` -> `1.0`) and report the exact count `[0, 10]` of non-finite lanes scrubbed.
+- `pub def approxEq(a: Float, b: Float, eps: Float): Bool`
+
+
+## Phase 3 Quick Commands (GPU Window, Controls & Argus Roguelike)
+
+- Native macOS Metal + Carafe HUD + AVAudioEngine 60 FPS window:
+  `make roguelike-native && ./build/roguelike_metal`
+- WebGPU WasmGC + Carafe HUD + WebAudio browser server:
+  `make serve-roguelike` (open `http://127.0.0.1:8765`)
+- Controls: `WASD`/`Arrows` move, `Mouse`+`LMB`/`J` slash+bolt, `Space`/`Shift`/`RMB` dash (i-frames), `1`/`2`/`3` or click Carafe card to pick wave upgrade, `C` toggle `CamOblique25D` <-> `CamOrtho2D`, `F3` toggle Argus telemetry HUD, `R` restart after Game Over.
+- Verify real-time `InputCapture` -> headless `sim` replay bit-exact `WorldDigest`:
+  `./build/roguelike_metal --verify-replay`
+- Offscreen 4x MSAA Metal + Carafe HUD Retina screenshots:
+  `./build/roguelike_metal --shot combat.png --mode wave2 --width 960 --height 540`
+  `./build/roguelike_metal --shot upgrade.png --mode upgrade --width 960 --height 540`
+  `./build/roguelike_metal --shot ortho2d.png --mode 2d --ticks 85 --width 960 --height 540`
+- Live Argus HTTP/1.1 & MCP over Roguelike World:
+  `./build/roguelike_metal --http 8787 --ticks 85`
+  `./build/roguelike_metal --mcp`

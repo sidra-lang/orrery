@@ -41,12 +41,17 @@
 
 ## Module Layout
 
-- `src/orrery.sdr` — Public facade re-exporting Layer 1 & Layer 2 entry points.
+- `src/orrery.sdr` — Public facade re-exporting Layer 1, Layer 2 & Layer 3 entry points.
 - `src/sim/math.sdr` — Unified `Vec2`/`Vec3`/`Quat`/`Transform` (3D native + zero-cost 2D/2.5D views) + verified NaN/Inf scrubbing.
 - `src/sim/rng.sdr` — Explicit-state SplitMix64 + Xoshiro256++ deterministic PRNG (zero global state).
 - `src/sim/spatial.sdr` — Unified Ray/Overlap/Sweep protocol, 2D (`Aabb2`/`Circle`/`Grid2`), 3D (`Aabb3`/`Sphere`/`Capsule`/`Bvh3`).
 - `src/sim/world.sdr` — Generational `EntityId`, 60 Hz fixed-step accumulator, `InputFrame` + who-ate-input trace, canonical `WorldDigest`, `replayDiff`.
 - `src/argus/runner.sdr` — Lock-free headless parallel multi-instance runner (16+ isolated worlds via `std.conc`).
 - `src/argus/introspect.sdr` — Frozen introspection primitives (`step`/`getEntities`/`getInputTrace`/`getFeelReport`/`diffReplays`), pure-Sidra JSON codec, compact `< 2k` token MCP Toolset (`sim`/`inspect`/`critic`), and source-driven `llms.txt` generator.
-- `verify/` — Exact Real geometry proofs (`--float-model real`) and ∞-step inductive protocol proofs (`--protocol --induction`).
-- `tests/spec.sdr` — Comprehensive 2D, 3D, 2.5D, Argus introspection, MCP schema budget, `llms.txt`, and 16-way parallel determinism tests.
+- `src/argus/server.sdr` — Live loopback Argus HTTP/1.1 API and stdio JSON-RPC 2.0 MCP server (Layer 3 injected via IoC `ArgusHooks`).
+- `src/view/{png,camera,audio,viewport}.sdr` — Deterministic pure-Sidra PNG encoder, unified 2D/2.5D/3D camera, `AudioBus` + `AudioFeelReport`, and headless software rasterizer baseline.
+- `src/view/{input,hud_model,gpu}.sdr` — Real-time `InputCapture` → deterministic `InputFrame` recorder, HUD ratio/modal data contract, and GPU scene instance packet bridge.
+- `host/{orrery_macos.m,audio_macos.m,orrery_web.js,audio_web.js}` — Minimal platform glue for macOS (`CAMetalLayer` + Carafe HUD overlay + `AVAudioEngine`) and Web (WebGPU + Carafe HUD canvas + `WebAudio`).
+- `examples/roguelike/` — Complete playable 2D/2.5D action roguelike demo (`kernel.sdr`, `game.sdr`, `gpu_renderer.sdr` on `three.sdr`, `hud.sdr` on `carafe`, `app.sdr`, `native_main.sdr`, `web_main.sdr`, `tests/spec.sdr`).
+- `verify/` — Exact Real geometry proofs (`--float-model real`) and ∞-step inductive protocol proofs (`--protocol --induction`), including `verify/roguelike_protocol.sdr`.
+- `tests/spec.sdr` — Comprehensive 2D, 3D, 2.5D, Argus introspection, MCP schema budget, `llms.txt`, Phase 3 input/HUD/GPU packet, and 16-way parallel determinism tests.

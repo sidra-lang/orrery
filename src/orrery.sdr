@@ -125,3 +125,26 @@ pub use orrery.view.viewport.{
     syncRenderScene, computeFrameHash, renderSceneToPng, renderWorldToPng,
     renderedFramePngBase64, gpuBackendCompatSummary
 }
+
+pub use orrery.view.input.{
+    keyAxisPair, inputBitSet, inputBitHeld, clampNormCoord,
+    normalizeMoveAxis, normalizeAimDir,
+    KEY_BIT_UP, KEY_BIT_DOWN, KEY_BIT_LEFT, KEY_BIT_RIGHT, KEY_BIT_ATTACK, KEY_BIT_DASH,
+    InputCapture, inputCaptureNew, inputCaptureSetRecording, inputCaptureClearRecorded,
+    inputCaptureResetHeld, inputCaptureKeyDown, inputCaptureKeyUp,
+    inputCapturePointerMove, inputCapturePointerButton, inputCapturePushAction,
+    inputCaptureAimDir, inputCaptureFlushFrame, inputCaptureExportFrames, inputCaptureRecordedCount
+}
+
+pub use orrery.view.hud_model.{
+    hudRatioMilli, hudCooldownReadyMilli, hudUpgradeChoiceValid,
+    HudPhase, HudPlaying, HudUpgradeDraft, HudGameOver,
+    HudUpgradeCard, HudDebugSnapshot, HudSnapshot,
+    defaultHudDebug, defaultHudSnapshot
+}
+
+pub use orrery.view.gpu.{
+    clampGpuInstanceCount,
+    GpuMeshKind, GpuMeshBox, GpuMeshSphere, GpuMeshDiamond, GpuMeshCylinder, GpuMeshShadowDisc, GpuMeshSlashArc,
+    GpuInstance, GpuFramePacket, buildGpuFramePacket, syncGpuFramePacket
+}

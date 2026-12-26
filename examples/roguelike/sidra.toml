@@ -1,0 +1,30 @@
+name = "roguelike"
+version = "0.1.0"
+src_dir = "src"
+entry = "src/web_main.sdr"
+tests = ["tests/spec.sdr"]
+
+[lints]
+effect-l3 = "deny"
+effect-accidental-l3 = "deny"
+
+[deps]
+orrery = { path = "../.." }
+three = { path = "../../../three.sdr" }
+carafe = { path = "../../../carafe" }
+
+[target.wasm-gc]
+owns_main = true
+dts = true
+exports = [
+  "orrery_web_init",
+  "orrery_web_resize",
+  "orrery_web_step",
+  "orrery_web_key_down",
+  "orrery_web_key_up",
+  "orrery_web_pointer_move",
+  "orrery_web_pointer_down",
+  "orrery_web_pointer_up",
+  "orrery_web_replay_ok",
+]
+web_assets = ["../../../three.sdr/host/web/three.js", "../../host/audio_web.js", "../../host/orrery_web.js", "web/index.html"]

@@ -1,0 +1,246 @@
+// Real-Time Keyboard/Mouse Input Capture -> Deterministic `InputFrame` Pipeline (`orrery.view.input`).
+// Layer 3 (view): translates asynchronous host key/pointer events into canonical, tick-stamped
+// `InputFrame` records suitable for bit-exact headless replay in `orrery.sim.world`.
+// Zero OS IO, zero global mutable state.
+
+use std.option.{Option, Some, None}
+use std.list.{listRev}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt, vecClear, vecToList}
+use std.math.{isFinite, sqrt}
+use orrery.sim.math.{Vec2, vec2, scrubFloat, clampFloat}
+use orrery.sim.world.{InputAction, InputFrame, inputAction, inputMove, inputSystem, inputFrame}
+
+// ============================================================================
+// Verified Input Axis & Key-Bitmask Kernels (Single Source of Truth)
+// ============================================================================
+
+/// Verified binary key-pair axis combination: `(pos ? 1 : 0) - (neg ? 1 : 0)` in `{-1, 0, 1}`.
+pub verified def keyAxisPair(posHeld: Bool, negHeld: Bool): Int
+    ensures r -> r >= -1 && r <= 1
+        && ((posHeld && !negHeld) ==> r == 1)
+        && ((!posHeld && negHeld) ==> r == -1)
+        && ((posHeld == negHeld) ==> r == 0)
+= if (posHeld && !negHeld) 1 else if (!posHeld && negHeld) -1 else 0
+
+/// Verified bitmask flag setter (`bitIdx` in `0..30`).
+pub verified def inputBitSet(mask: Int, bitIdx: Int, down: Bool): Int
+    requires mask >= 0 && bitIdx >= 0 && bitIdx <= 30
+    ensures r -> r >= 0
+        && (down ==> ((r & (1 << bitIdx)) != 0))
+        && (!down ==> ((r & (1 << bitIdx)) == 0))
+= if (down) (mask | (1 << bitIdx)) else (mask & (~(1 << bitIdx)))
+
+/// Verified bitmask flag query (`bitIdx` in `0..30`).
+pub verified def inputBitHeld(mask: Int, bitIdx: Int): Bool
+    requires mask >= 0 && bitIdx >= 0 && bitIdx <= 30
+    ensures r -> r <==> ((mask & (1 << bitIdx)) != 0)
+= (mask & (1 << bitIdx)) != 0
+
+/// Verified normalized pointer coordinate clamp into `[0.0, 1.0]` with NaN/Inf scrub.
+pub verified def clampNormCoord(v: Float): Float
+    ensures r -> isFinite(r) && r >= 0.0 && r <= 1.0
+= clampFloat(v, 0.0, 1.0)
+
+/// Deterministic diagonal-safe 8-way move vector normalization (unit length or `(0, 0)`).
+pub def normalizeMoveAxis(ax: Int, ay: Int): Vec2 = {
+    if (ax == 0 && ay == 0) {
+        vec2(0.0, 0.0)
+    } else if (ax != 0 && ay != 0) {
+        // Exact canonical `1 / sqrt(2)` constant so diagonal speed matches cardinal speed bit-for-bit.
+        let invSqrt2 = 0.7071067811865476;
+        vec2(intToFloat(ax) * invSqrt2, intToFloat(ay) * invSqrt2)
+    } else {
+        vec2(intToFloat(ax), intToFloat(ay))
+    }
+}
+
+/// Normalize an arbitrary finite 2D aim delta into a unit vector (or fallback `(1, 0)`).
+pub def normalizeAimDir(dx: Float, dy: Float): Vec2 = {
+    let sx = scrubFloat(dx, 0.0);
+    let sy = scrubFloat(dy, 0.0);
+    let lenSq = sx * sx + sy * sy;
+    if (!isFinite(lenSq) || lenSq <= 1.0e-10) {
+        vec2(1.0, 0.0)
+    } else {
+        let inv = 1.0 / sqrt(lenSq);
+        vec2(scrubFloat(sx * inv, 1.0), scrubFloat(sy * inv, 0.0))
+    }
+}
+
+// Key bit indices (continuous held state)
+pub def KEY_BIT_UP: Int = 0
+pub def KEY_BIT_DOWN: Int = 1
+pub def KEY_BIT_LEFT: Int = 2
+pub def KEY_BIT_RIGHT: Int = 3
+pub def KEY_BIT_ATTACK: Int = 4
+pub def KEY_BIT_DASH: Int = 5
+
+// ============================================================================
+// Live Input Capture Buffer & Deterministic Recorder
+// ============================================================================
+
+/// Real-time keyboard/pointer state accumulator + deterministic `InputFrame` recorder.
+pub opaque data InputCapture {
+    heldMask: Cell Int,
+    mouseDown: Cell Bool,
+    mouseNormX: Cell Float,
+    mouseNormY: Cell Float,
+    aimWorldDx: Cell Float,
+    aimWorldDy: Cell Float,
+    pendingActions: Vec InputAction,
+    recordedFrames: Vec InputFrame,
+    recording: Cell Bool,
+}
+
+pub def inputCaptureNew(): InputCapture = InputCapture {
+    heldMask: cell 0,
+    mouseDown: cell false,
+    mouseNormX: cell 0.5,
+    mouseNormY: cell 0.5,
+    aimWorldDx: cell 1.0,
+    aimWorldDy: cell 0.0,
+    pendingActions: vecNew(),
+    recordedFrames: vecNew(),
+    recording: cell true,
+}
+
+pub def inputCaptureSetRecording(cap: InputCapture, enabled: Bool): Void =
+    cap.recording <- enabled
+
+pub def inputCaptureClearRecorded(cap: InputCapture): Void =
+    vecClear(cap.recordedFrames)
+
+pub def inputCaptureResetHeld(cap: InputCapture): Void = {
+    cap.heldMask <- 0;
+    cap.mouseDown <- false;
+    vecClear(cap.pendingActions)
+}
+
+def keyNameToHeldBit(key: String): Int =
+    if (key == "w" || key == "W" || key == "ArrowUp") KEY_BIT_UP
+    else if (key == "s" || key == "S" || key == "ArrowDown") KEY_BIT_DOWN
+    else if (key == "a" || key == "A" || key == "ArrowLeft") KEY_BIT_LEFT
+    else if (key == "d" || key == "D" || key == "ArrowRight") KEY_BIT_RIGHT
+    else if (key == "j" || key == "J" || key == "k" || key == "K") KEY_BIT_ATTACK
+    else -1
+
+/// Record a host key-down event (normalized across Web KeyboardEvent.key and macOS AppKit).
+pub def inputCaptureKeyDown(cap: InputCapture, key: String): Void = {
+    let bit = keyNameToHeldBit(key);
+    if (bit >= 0) {
+        cap.heldMask <- inputBitSet(@(cap.heldMask), bit, true)
+    } else if (key == " " || key == "Space" || key == "Shift") {
+        vecPush(cap.pendingActions, inputAction("dash", true))
+    } else if (key == "Enter") {
+        vecPush(cap.pendingActions, inputAction("attack", true))
+    } else if (key == "1") {
+        vecPush(cap.pendingActions, inputSystem("choose_upgrade_0", true))
+    } else if (key == "2") {
+        vecPush(cap.pendingActions, inputSystem("choose_upgrade_1", true))
+    } else if (key == "3") {
+        vecPush(cap.pendingActions, inputSystem("choose_upgrade_2", true))
+    } else if (key == "r" || key == "R") {
+        vecPush(cap.pendingActions, inputSystem("restart", true))
+    } else if (key == "c" || key == "C") {
+        vecPush(cap.pendingActions, inputSystem("toggle_camera", true))
+    } else if (key == "F3" || key == "`" || key == "Tab") {
+        vecPush(cap.pendingActions, inputSystem("toggle_debug", true))
+    } else if (key == "Escape") {
+        vecPush(cap.pendingActions, inputSystem("close_modal", true))
+    }
+}
+
+/// Record a host key-up event.
+pub def inputCaptureKeyUp(cap: InputCapture, key: String): Void = {
+    let bit = keyNameToHeldBit(key);
+    if (bit >= 0) {
+        cap.heldMask <- inputBitSet(@(cap.heldMask), bit, false)
+    }
+}
+
+/// Update pointer position in viewport pixels (stored canonically in `[0, 1]` + aim delta from center).
+pub def inputCapturePointerMove(cap: InputCapture, px: Float, py: Float, viewW: Float, viewH: Float): Void = {
+    let w = if (isFinite(viewW) && viewW > 1.0) viewW else 1.0;
+    let h = if (isFinite(viewH) && viewH > 1.0) viewH else 1.0;
+    let nx = clampNormCoord(px / w);
+    let ny = clampNormCoord(py / h);
+    cap.mouseNormX <- nx;
+    cap.mouseNormY <- ny;
+    // Screen center `(0.5, 0.5)` corresponds to player aim origin in camera-centered 2D/2.5D view.
+    let aim = normalizeAimDir(nx - 0.5, 0.5 - ny);
+    cap.aimWorldDx <- aim.x;
+    cap.aimWorldDy <- aim.y
+}
+
+/// Record primary/secondary mouse button press/release (button 0 = attack, button 2 = dash).
+pub def inputCapturePointerButton(cap: InputCapture, button: Int, down: Bool): Void = {
+    if (button == 0) {
+        cap.mouseDown <- down;
+        if (down) {
+            vecPush(cap.pendingActions, InputAction {
+                key: "attack",
+                pressed: true,
+                value: 1.0,
+                dx: @(cap.aimWorldDx),
+                dy: @(cap.aimWorldDy),
+                isSystem: false,
+            })
+        }
+    } else if (button == 2 && down) {
+        vecPush(cap.pendingActions, inputAction("dash", true))
+    }
+}
+
+/// Inject an explicit system or UI command (e.g. Carafe HUD button click for upgrade/restart).
+pub def inputCapturePushAction(cap: InputCapture, act: InputAction): Void =
+    vecPush(cap.pendingActions, act)
+
+pub def inputCaptureAimDir(cap: InputCapture): Vec2 =
+    vec2(@(cap.aimWorldDx), @(cap.aimWorldDy))
+
+/// Flush current held movement + pending edge-triggered actions into one canonical `InputFrame`
+/// for `tick`, appending to the internal deterministic replay log when recording is enabled.
+pub def inputCaptureFlushFrame(cap: InputCapture, tick: Int): InputFrame = {
+    let mask = @(cap.heldMask);
+    let ax = keyAxisPair(inputBitHeld(mask, KEY_BIT_RIGHT), inputBitHeld(mask, KEY_BIT_LEFT));
+    let ay = keyAxisPair(inputBitHeld(mask, KEY_BIT_UP), inputBitHeld(mask, KEY_BIT_DOWN));
+    let mv = normalizeMoveAxis(ax, ay);
+
+    let acts: Cell (List InputAction) = cell Nil;
+    // Always emit canonical move intent (including stop `(0, 0)` so replay matches live deceleration).
+    acts <- Cons(inputMove(mv.x, mv.y), @acts);
+
+    // Continuous attack hold (LMB or J/K)
+    if (@(cap.mouseDown) || inputBitHeld(mask, KEY_BIT_ATTACK)) {
+        acts <- Cons(InputAction {
+            key: "attack",
+            pressed: true,
+            value: 1.0,
+            dx: @(cap.aimWorldDx),
+            dy: @(cap.aimWorldDy),
+            isSystem: false,
+        }, @acts)
+    };
+
+    // Pending edge-triggered actions in arrival order
+    let n = vecLen(cap.pendingActions);
+    let i = cell 0;
+    while (@i < n) {
+        acts <- Cons(vecAt(cap.pendingActions, @i), @acts);
+        i <- @i + 1
+    };
+    vecClear(cap.pendingActions);
+
+    let frame = inputFrame(tick, listRev(@acts));
+    if (@(cap.recording)) {
+        vecPush(cap.recordedFrames, frame)
+    };
+    frame
+}
+
+/// Export all recorded real-time `InputFrame`s for deterministic headless `sim` replay verification.
+pub def inputCaptureExportFrames(cap: InputCapture): List InputFrame =
+    vecToList(cap.recordedFrames)
+
+pub def inputCaptureRecordedCount(cap: InputCapture): Int =
+    vecLen(cap.recordedFrames)
