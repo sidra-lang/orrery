@@ -1,0 +1,83 @@
+// ∞-step inductive protocol proof (`--protocol --induction`) for Orrery's
+// generational `EntityId` slot allocator kernel (`orrery.sim.world`).
+// Single Source of Truth: invokes production `slotAllocMeta`, `slotFreeMeta`, `slotIsAliveMeta`.
+//
+// Proves:
+//   1. ABA / use-after-free impossibility: once a handle `(slot, savedGen)` is freed,
+//      `slotIsAliveMeta(meta, savedGen)` is NEVER true again across arbitrary reallocations.
+//   2. Double-free idempotence: freeing a dead or mismatched generation never decrements `aliveCount`
+//      or mutates `gen`.
+//   3. Exact `aliveCount` conservation (`aliveCount == 1 <==> meta.alive`).
+//
+// Run via:
+//   sidra verify --pkg orrery=./src --timeout 30000 verify/entity_slot_protocol.sdr --protocol --induction
+
+use orrery.sim.world.{SlotMeta, slotAllocMeta, slotFreeMeta, slotIsAliveMeta}
+
+data SlotProtoState {
+    meta: SlotMeta,
+    aliveCount: Int,
+    hasRetiredHandle: Bool,
+    retiredGen: Int,
+    lastDoubleFreeRejected: Bool,
+} : Eq
+
+def protocolInit(): SlotProtoState = SlotProtoState {
+    meta: SlotMeta { gen: 0, alive: false },
+    aliveCount: 0,
+    hasRetiredHandle: false,
+    retiredGen: 0,
+    lastDoubleFreeRejected: true,
+}
+
+def protocolStep_alloc(p: SlotProtoState): SlotProtoState
+    requires !p.meta.alive && p.meta.gen >= 0 && p.meta.gen < 1000000
+= {
+    let next = slotAllocMeta(p.meta);
+    SlotProtoState {
+        meta: next,
+        aliveCount: p.aliveCount + 1,
+        hasRetiredHandle: p.hasRetiredHandle,
+        retiredGen: p.retiredGen,
+        lastDoubleFreeRejected: true,
+    }
+}
+
+def protocolStep_freeCurrent(p: SlotProtoState): SlotProtoState
+    requires p.meta.alive && p.meta.gen >= 1 && p.meta.gen < 1000000
+= {
+    let curGen = p.meta.gen;
+    let res = slotFreeMeta(p.meta, curGen);
+    SlotProtoState {
+        meta: res.meta,
+        aliveCount: if (res.freed) p.aliveCount - 1 else p.aliveCount,
+        hasRetiredHandle: true,
+        retiredGen: curGen,
+        lastDoubleFreeRejected: true,
+    }
+}
+
+def protocolStep_freeStaleOrDouble(p: SlotProtoState): SlotProtoState
+    requires p.hasRetiredHandle && p.meta.gen >= 0 && p.meta.gen < 1000000
+= {
+    let res = slotFreeMeta(p.meta, p.retiredGen);
+    SlotProtoState {
+        meta: res.meta,
+        aliveCount: if (res.freed) p.aliveCount - 1 else p.aliveCount,
+        hasRetiredHandle: p.hasRetiredHandle,
+        retiredGen: p.retiredGen,
+        lastDoubleFreeRejected: !res.freed,
+    }
+}
+
+def protocolInvariant(p: SlotProtoState): Bool = {
+    let genBounds = p.meta.gen >= 0 && p.meta.gen <= 1000000 && (p.meta.alive ==> p.meta.gen >= 1);
+    let countExact = (p.meta.alive ==> p.aliveCount == 1) && (!p.meta.alive ==> p.aliveCount == 0);
+    let retiredSafe = p.hasRetiredHandle ==> (
+        p.retiredGen >= 1
+        && (p.meta.alive ==> p.retiredGen < p.meta.gen)
+        && (!p.meta.alive ==> p.retiredGen <= p.meta.gen)
+        && !slotIsAliveMeta(p.meta, p.retiredGen)
+    );
+    genBounds && countExact && retiredSafe && p.lastDoubleFreeRejected
+}

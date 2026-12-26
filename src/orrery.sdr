@@ -1,0 +1,84 @@
+// `orrery` — Pure-Sidra 2D + 2.5D + 3D AI-Native Deterministic Game Engine.
+// Public facade module re-exporting Layer 1 (`sim`) and Layer 2 (`argus`).
+
+pub use orrery.sim.math.{
+    Vec2, Vec3, Quat, Transform, ScrubVec3, ScrubQuat, ScrubTransform,
+    vec2, vec2Zero, vec3, vec3Zero, vec3One, vec3From2, vec3To2,
+    quat, quatIdentity, quatFromAxisAngle, quatFromAxisZ, quatToRotZ,
+    quatNormalize, quatMul, quatRotateVec3,
+    transformIdentity, transform2d, transform25d, transform3d,
+    transformPos2, transformRotZ, transformSetPos2, transformTranslate2, transformTranslate3,
+    transformPoint, transformCompose,
+    canonicalZero, floatCanonicalBits, scrubFloat, scrubCountFloat,
+    scrubVec3, scrubQuat, scrubTransform, clampFloat, approxEq
+}
+
+pub use orrery.sim.rng.{
+    RngState, SplitMixStep, RngIntOut, RngFloatOut,
+    rotl64, rngMapRangeInt, splitMix64Step, rngFromSeed,
+    rngNextInt, rngNextFloat01, rngRangeInt, rngRangeFloat, rngFork
+}
+
+pub use orrery.sim.spatial.{
+    Aabb2, Circle, Ray2, Aabb3, Sphere, Capsule, Ray3,
+    Collider, ColAabb2, ColCircle, ColAabb3, ColSphere, ColCapsule,
+    RayHit, OverlapHit, SweepHit, SpatialHit, SlabStep,
+    aabb2, aabb2FromCenterHalf, aabb2Translate, circle, circleTranslate, ray2, ray2At,
+    aabb3, aabb3FromCenterHalf, aabb3Translate, aabb3Empty, aabb3Union, aabb3ExpandPoint,
+    aabb3Size, aabb3Center, sphere, sphereTranslate, capsule, capsuleTranslate, ray3, ray3At,
+    aabb2ContainsPoint, aabb2Overlaps, aabb2Intersection,
+    aabb3ContainsPoint, aabb3Overlaps,
+    circleOverlaps, circleAabb2Overlaps, sphereOverlaps, sphereAabb3Overlaps,
+    capsuleOverlaps, capsuleSphereOverlaps, capsuleAabb3Overlaps,
+    ray2Aabb2Intersect, ray2CircleIntersect,
+    ray3Aabb3Intersect, ray3SphereIntersect, ray3CapsuleIntersect,
+    sweepAabb2, sweepAabb3, sweepCircleAabb2, sweepSphereAabb3,
+    colliderBounds2, colliderBounds3, colliderTranslate, overlapColliders, raycastCollider,
+    Grid2, grid2New, grid2Clear, grid2Insert, grid2QueryAabb, grid2Raycast,
+    Bvh3, Bvh3Item, bvh3Build, bvh3NodeCount, bvh3QueryAabb, bvh3Raycast
+}
+
+pub use orrery.sim.world.{
+    TICK_RATE_HZ, UNITS_PER_SECOND, FIXED_STEP_UNITS, FIXED_DT, DEFAULT_MAX_SUBSTEPS,
+    ROUTE_NONE, ROUTE_SYSTEM, ROUTE_MODAL, ROUTE_MENU, ROUTE_GAMEPLAY,
+    EntityId, SlotMeta, SlotFreeResult, AccumStepResult,
+    entityId, entityIdPack, entityIdUnpack,
+    slotIsAliveMeta, slotAllocMeta, slotFreeMeta,
+    accumAdvance, routeInputKernel, firstDivergentIdx,
+    InputAction, InputFrame, InputConsumer,
+    ConsumerNone, ConsumerModal, ConsumerMenu, ConsumerGameplay, ConsumerSystem,
+    InputTraceEntry, WorldBounds, Entity, WorldDigest, EntitySnapshot,
+    TickRecord, ReplayLog, ReplayDivergence, World,
+    inputAction, inputMove, inputSystem, inputFrame,
+    worldNew, worldSeed, worldTick, worldAccumUnits, worldRng,
+    worldAliveCount, worldNonfiniteScrubbed, worldBounds, worldPlayerId,
+    worldModal, worldMenu, worldSetBounds, worldSetBounds2d,
+    worldSetResolveCollisions, worldSetRecording, worldSetPlayer,
+    worldOpenModal, worldCloseModal, worldOpenMenu, worldCloseMenu,
+    worldNextRngInt, worldNextRngFloat01, worldNextRngRangeInt,
+    worldSpawnEntity, worldSpawn2d, worldSpawn25d, worldSpawn3d,
+    worldIsAlive, worldDespawn, worldGetEntity, worldUpdateEntity,
+    worldSetVel, worldSetPos, worldEntitiesSorted, entityWorldCollider, entityWorldBounds3,
+    worldBuildGrid2, worldBuildBvh3, worldRaycast2, worldRaycast3,
+    worldInputTrace, worldDigest, worldStepTick, worldAdvanceTime,
+    worldExportReplay, replayDiff
+}
+
+pub use orrery.argus.introspect.{
+    EntityInfo, ClipAnomaly, OobAnomaly, FeelReport, StepReport,
+    McpParam, McpTool, estimateTokensFromChars,
+    argusGetEntities, argusGetInputTrace, argusGetFeelReport,
+    argusStep, argusDiffReplays,
+    valueToJson, parseJson,
+    entityIdToValue, digestToValue, entityInfoToValue,
+    inputTraceToValue, feelReportToValue, stepReportToValue,
+    replayDivergenceToValue, decodeInputFrames,
+    argusMcpTools, argusMcpToolsetTools, argusMcpSchemaValue,
+    argusMcpSchemaJson, argusMcpTokenEstimate, argusDispatchMcpTool,
+    generateLlmsTxt
+}
+
+pub use orrery.argus.runner.{
+    RunSummary, BatchDeterminismReport, clampConcurrency,
+    runParallelInstances, verifyDeterminismParallel, runParallelSeeds
+}

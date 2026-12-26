@@ -1,0 +1,382 @@
+// Unified 2D + 2.5D + 3D Deterministic Math & NaN/Inf Scrubbing (`orrery.sim.math`).
+// Layer 1 (sim): zero IO, zero global mutable state, bit-exact canonicalization.
+
+use std.math.{isFinite, isNaN, isInfinite, sqrt, sin, cos, atan2, abs}
+
+// ============================================================================
+// Constants & Verified Scalar Primitives
+// ============================================================================
+
+pub def pi(): Float = 3.141592653589793
+pub def tau(): Float = 6.283185307179586
+
+/// Canonicalize `-0.0` to `+0.0` so bit-level hashing (`floatToBits64`) is
+/// invariant under IEEE-754 signed zero.
+pub verified def canonicalZero(x: Float): Float
+    ensures r -> (isFinite(x) ==> (isFinite(r) && r == x))
+        && (!isFinite(x) ==> !isFinite(r))
+= if (x == 0.0) 0.0 else x
+
+/// Canonical IEEE-754 64-bit bit pattern after `-0.0` -> `+0.0` and NaN normalization.
+pub def floatCanonicalBits(x: Float): Int =
+    if (isNaN(x)) 9221120237041090560 // canonical quiet NaN 0x7ff8000000000000
+    else floatToBits64(canonicalZero(x))
+
+/// Deterministic NaN/Inf scrub: replaces any non-finite value with `fallback`,
+/// preserves finite values (canonicalizing `-0.0` to `+0.0`).
+pub verified def scrubFloat(x: Float, fallback: Float): Float
+    requires isFinite(fallback)
+    ensures r -> isFinite(r) && !isNaN(r) && !isInfinite(r)
+        && (isFinite(x) ==> r == x)
+        && (!isFinite(x) ==> r == fallback)
+= if (isFinite(x)) {
+    if (x == 0.0) 0.0 else x
+  } else {
+    if (fallback == 0.0) 0.0 else fallback
+  }
+
+/// Count whether `x` required non-finite scrubbing (`1` if NaN/±Inf, `0` if finite).
+pub verified def scrubCountFloat(x: Float): Int
+    ensures c -> (c == 0 || c == 1) && ((c == 1) <==> !isFinite(x))
+= if (isFinite(x)) 0 else 1
+
+/// Clamp finite `x` into `[lo, hi]`, scrubbing non-finite inputs to `lo`.
+pub verified def clampFloat(x: Float, lo: Float, hi: Float): Float
+    requires isFinite(lo) && isFinite(hi) && lo <= hi
+    ensures r -> isFinite(r) && r >= lo && r <= hi
+= {
+    let fx = scrubFloat(x, lo);
+    if (fx < lo) lo else if (fx > hi) hi else fx
+}
+
+pub def minF(a: Float, b: Float): Float = if (a <= b) a else b
+pub def maxF(a: Float, b: Float): Float = if (a >= b) a else b
+pub def lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+// ============================================================================
+// Vec2 / Vec3 / Quat / Unified Transform (2D + 2.5D + 3D)
+// ============================================================================
+
+pub data Vec2 {
+    x: Float,
+    y: Float,
+} : Eq
+
+pub data Vec3 {
+    x: Float,
+    y: Float,
+    z: Float,
+} : Eq
+
+pub data Quat {
+    x: Float,
+    y: Float,
+    z: Float,
+    w: Float,
+} : Eq
+
+/// Unified 3D Transform with zero-cost 2D (`z = 0, rotZ`) and 2.5D (`z = elevation`) views.
+pub data Transform {
+    pos: Vec3,
+    rot: Quat,
+    scale: Vec3,
+} : Eq
+
+pub data ScrubVec3 {
+    value: Vec3,
+    scrubbed: Int,
+} : Eq
+
+pub data ScrubQuat {
+    value: Quat,
+    scrubbed: Int,
+} : Eq
+
+pub data ScrubTransform {
+    value: Transform,
+    scrubbed: Int,
+} : Eq
+
+pub verified def vec2(x: Float, y: Float): Vec2 = Vec2 { x: x, y: y }
+pub verified def vec2Zero(): Vec2 = Vec2 { x: 0.0, y: 0.0 }
+
+instance Add Vec2 Vec2 Vec2 {
+    def (+)(a: Vec2, b: Vec2): Vec2 = Vec2 { x: a.x + b.x, y: a.y + b.y }
+}
+instance Sub Vec2 Vec2 Vec2 {
+    def (-)(a: Vec2, b: Vec2): Vec2 = Vec2 { x: a.x - b.x, y: a.y - b.y }
+}
+instance Mul Float Vec2 Vec2 {
+    def (*)(s: Float, v: Vec2): Vec2 = Vec2 { x: s * v.x, y: s * v.y }
+}
+instance Mul Vec2 Float Vec2 {
+    def (*)(v: Vec2, s: Float): Vec2 = Vec2 { x: v.x * s, y: v.y * s }
+}
+instance Neg Vec2 {
+    def neg(v: Vec2): Vec2 = Vec2 { x: -v.x, y: -v.y }
+}
+
+pub def dot2(a: Vec2, b: Vec2): Float = a.x * b.x + a.y * b.y
+pub def cross2(a: Vec2, b: Vec2): Float = a.x * b.y - a.y * b.x
+pub def len2Sq(v: Vec2): Float = dot2(v, v)
+pub def len2(v: Vec2): Float = sqrt(len2Sq(v))
+pub def dist2(a: Vec2, b: Vec2): Float = len2(a - b)
+pub def perp2(v: Vec2): Vec2 = Vec2 { x: -v.y, y: v.x }
+
+pub def normalize2(v: Vec2): Vec2 = {
+    let l = len2(v);
+    if (l > 1.0e-12) Vec2 { x: v.x / l, y: v.y / l } else Vec2 { x: 1.0, y: 0.0 }
+}
+
+pub def rotate2(v: Vec2, rad: Float): Vec2 = {
+    let c = cos(rad);
+    let s = sin(rad);
+    Vec2 { x: v.x * c - v.y * s, y: v.x * s + v.y * c }
+}
+
+pub def lerp2(a: Vec2, b: Vec2, t: Float): Vec2 =
+    Vec2 { x: lerpF(a.x, b.x, t), y: lerpF(a.y, b.y, t) }
+
+pub verified def vec3(x: Float, y: Float, z: Float): Vec3 = Vec3 { x: x, y: y, z: z }
+pub verified def vec3Zero(): Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+pub verified def vec3One(): Vec3 = Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+pub verified def vec3From2(v: Vec2, z: Float): Vec3 = Vec3 { x: v.x, y: v.y, z: z }
+pub verified def vec3To2(v: Vec3): Vec2 = Vec2 { x: v.x, y: v.y }
+
+instance Add Vec3 Vec3 Vec3 {
+    def (+)(a: Vec3, b: Vec3): Vec3 = Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+instance Sub Vec3 Vec3 Vec3 {
+    def (-)(a: Vec3, b: Vec3): Vec3 = Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+instance Mul Vec3 Vec3 Vec3 {
+    def (*)(a: Vec3, b: Vec3): Vec3 = Vec3 { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z }
+}
+instance Mul Float Vec3 Vec3 {
+    def (*)(s: Float, v: Vec3): Vec3 = Vec3 { x: s * v.x, y: s * v.y, z: s * v.z }
+}
+instance Mul Vec3 Float Vec3 {
+    def (*)(v: Vec3, s: Float): Vec3 = Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }
+}
+instance Neg Vec3 {
+    def neg(v: Vec3): Vec3 = Vec3 { x: -v.x, y: -v.y, z: -v.z }
+}
+
+pub def dot3(a: Vec3, b: Vec3): Float = a.x * b.x + a.y * b.y + a.z * b.z
+
+pub def cross3(a: Vec3, b: Vec3): Vec3 = Vec3 {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+}
+
+pub def len3Sq(v: Vec3): Float = dot3(v, v)
+pub def len3(v: Vec3): Float = sqrt(len3Sq(v))
+pub def dist3(a: Vec3, b: Vec3): Float = len3(a - b)
+
+pub def normalize3(v: Vec3): Vec3 = {
+    let l = len3(v);
+    if (l > 1.0e-12) Vec3 { x: v.x / l, y: v.y / l, z: v.z / l } else Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+}
+
+pub def lerp3(a: Vec3, b: Vec3, t: Float): Vec3 =
+    Vec3 { x: lerpF(a.x, b.x, t), y: lerpF(a.y, b.y, t), z: lerpF(a.z, b.z, t) }
+
+// ============================================================================
+// Quaternions
+// ============================================================================
+
+pub verified def quat(x: Float, y: Float, z: Float, w: Float): Quat =
+    Quat { x: x, y: y, z: z, w: w }
+
+pub verified def quatIdentity(): Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+
+pub def quatNormSq(q: Quat): Float = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+
+pub def quatNormalize(q: Quat): Quat = {
+    let n2 = quatNormSq(q);
+    if (n2 > 1.0e-24 && isFinite(n2)) {
+        let inv = 1.0 / sqrt(n2);
+        Quat { x: q.x * inv, y: q.y * inv, z: q.z * inv, w: q.w * inv }
+    } else {
+        quatIdentity()
+    }
+}
+
+pub def quatConjugate(q: Quat): Quat = Quat { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+
+pub def quatFromAxisAngle(axis: Vec3, rad: Float): Quat = {
+    let a = normalize3(axis);
+    let half = 0.5 * rad;
+    let s = sin(half);
+    let c = cos(half);
+    Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: c }
+}
+
+/// Zero-cost 2D rotation around the +Z axis (`rotZ` in radians).
+pub def quatFromAxisZ(rotZ: Float): Quat = {
+    let half = 0.5 * rotZ;
+    Quat { x: 0.0, y: 0.0, z: sin(half), w: cos(half) }
+}
+
+/// Extract planar +Z rotation angle (radians) from a quaternion.
+pub def quatToRotZ(q: Quat): Float =
+    2.0 * atan2(q.z, q.w)
+
+pub def quatMul(a: Quat, b: Quat): Quat = Quat {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+}
+
+/// Rotate 3D vector `v` by unit quaternion `q`: `v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v)`.
+pub def quatRotateVec3(q: Quat, v: Vec3): Vec3 = {
+    let qv = Vec3 { x: q.x, y: q.y, z: q.z };
+    let t = 2.0 * cross3(qv, v);
+    v + (q.w * t) + cross3(qv, t)
+}
+
+// ============================================================================
+// Unified Transform Constructors & 2D / 2.5D / 3D Views
+// ============================================================================
+
+pub verified def transformIdentity(): Transform = Transform {
+    pos: vec3Zero(),
+    rot: quatIdentity(),
+    scale: vec3One(),
+}
+
+/// Pure 2D transform (`z = 0`, planar rotation `rotZ`).
+pub def transform2d(x: Float, y: Float, rotZ: Float): Transform = Transform {
+    pos: Vec3 { x: x, y: y, z: 0.0 },
+    rot: quatFromAxisZ(rotZ),
+    scale: vec3One(),
+}
+
+/// 2.5D transform (planar `(x, y)` + depth/elevation `z` + planar rotation `rotZ`).
+pub def transform25d(x: Float, y: Float, z: Float, rotZ: Float): Transform = Transform {
+    pos: Vec3 { x: x, y: y, z: z },
+    rot: quatFromAxisZ(rotZ),
+    scale: vec3One(),
+}
+
+/// Full 3D transform.
+pub verified def transform3d(pos: Vec3, rot: Quat, scale: Vec3): Transform = Transform {
+    pos: pos,
+    rot: rot,
+    scale: scale,
+}
+
+pub verified def transformPos2(t: Transform): Vec2 = Vec2 { x: t.pos.x, y: t.pos.y }
+pub def transformRotZ(t: Transform): Float = quatToRotZ(t.rot)
+
+/// Update planar `(x, y)` while preserving `z` elevation (essential for 2.5D layering).
+pub verified def transformSetPos2(t: Transform, p: Vec2): Transform
+    ensures r -> (isFinite(p.x) ==> r.pos.x == p.x)
+        && (isFinite(p.y) ==> r.pos.y == p.y)
+        && (isFinite(t.pos.z) ==> r.pos.z == t.pos.z)
+= Transform {
+    pos: Vec3 { x: p.x, y: p.y, z: t.pos.z },
+    rot: t.rot,
+    scale: t.scale,
+}
+
+pub def transformTranslate2(t: Transform, delta: Vec2): Transform = Transform {
+    pos: Vec3 { x: t.pos.x + delta.x, y: t.pos.y + delta.y, z: t.pos.z },
+    rot: t.rot,
+    scale: t.scale,
+}
+
+pub def transformTranslate3(t: Transform, delta: Vec3): Transform = Transform {
+    pos: t.pos + delta,
+    rot: t.rot,
+    scale: t.scale,
+}
+
+pub def transformPoint(t: Transform, localPt: Vec3): Vec3 = {
+    let scaled = Vec3 {
+        x: localPt.x * t.scale.x,
+        y: localPt.y * t.scale.y,
+        z: localPt.z * t.scale.z,
+    };
+    t.pos + quatRotateVec3(t.rot, scaled)
+}
+
+pub def transformCompose(parent: Transform, child: Transform): Transform = Transform {
+    pos: transformPoint(parent, child.pos),
+    rot: quatNormalize(quatMul(parent.rot, child.rot)),
+    scale: Vec3 {
+        x: parent.scale.x * child.scale.x,
+        y: parent.scale.y * child.scale.y,
+        z: parent.scale.z * child.scale.z,
+    },
+}
+
+// ============================================================================
+// Verified NaN/Inf Scrubbing for Vectors, Quaternions & Transforms
+// ============================================================================
+
+/// Scrub every non-finite lane of `v` to `fallback` and return exact scrub count `[0, 3]`.
+pub verified def scrubVec3(v: Vec3, fallback: Float): ScrubVec3
+    requires isFinite(fallback)
+    ensures r -> isFinite(r.value.x) && isFinite(r.value.y) && isFinite(r.value.z)
+        && r.scrubbed >= 0 && r.scrubbed <= 3
+        && ((r.scrubbed == 0) <==> (isFinite(v.x) && isFinite(v.y) && isFinite(v.z)))
+= {
+    let cx = scrubCountFloat(v.x);
+    let cy = scrubCountFloat(v.y);
+    let cz = scrubCountFloat(v.z);
+    let sv = Vec3 {
+        x: scrubFloat(v.x, fallback),
+        y: scrubFloat(v.y, fallback),
+        z: scrubFloat(v.z, fallback),
+    };
+    ScrubVec3 { value: sv, scrubbed: cx + cy + cz }
+}
+
+/// Scrub every non-finite lane of `q` (resets to identity quaternion if all zero/corrupt),
+/// returning exact non-finite lane count `[0, 4]`.
+pub verified def scrubQuat(q: Quat): ScrubQuat
+    ensures r -> isFinite(r.value.x) && isFinite(r.value.y) && isFinite(r.value.z) && isFinite(r.value.w)
+        && r.scrubbed >= 0 && r.scrubbed <= 4
+        && ((r.scrubbed == 0) <==> (isFinite(q.x) && isFinite(q.y) && isFinite(q.z) && isFinite(q.w)))
+= {
+    let c = scrubCountFloat(q.x) + scrubCountFloat(q.y) + scrubCountFloat(q.z) + scrubCountFloat(q.w);
+    let sq = if (c > 0) {
+        quatIdentity()
+    } else {
+        Quat {
+            x: scrubFloat(q.x, 0.0),
+            y: scrubFloat(q.y, 0.0),
+            z: scrubFloat(q.z, 0.0),
+            w: scrubFloat(q.w, 1.0),
+        }
+    };
+    ScrubQuat { value: sq, scrubbed: c }
+}
+
+/// Scrub all 10 float lanes of `Transform` (`pos` -> `0.0`, `rot` -> identity, `scale` -> `1.0`)
+/// and report the exact count `[0, 10]` of non-finite lanes scrubbed.
+pub verified def scrubTransform(t: Transform): ScrubTransform
+    ensures r -> isFinite(r.value.pos.x) && isFinite(r.value.pos.y) && isFinite(r.value.pos.z)
+        && isFinite(r.value.rot.x) && isFinite(r.value.rot.y) && isFinite(r.value.rot.z) && isFinite(r.value.rot.w)
+        && isFinite(r.value.scale.x) && isFinite(r.value.scale.y) && isFinite(r.value.scale.z)
+        && r.scrubbed >= 0 && r.scrubbed <= 10
+        && ((r.scrubbed == 0) <==> (
+            isFinite(t.pos.x) && isFinite(t.pos.y) && isFinite(t.pos.z)
+            && isFinite(t.rot.x) && isFinite(t.rot.y) && isFinite(t.rot.z) && isFinite(t.rot.w)
+            && isFinite(t.scale.x) && isFinite(t.scale.y) && isFinite(t.scale.z)
+        ))
+= {
+    let sp = scrubVec3(t.pos, 0.0);
+    let sr = scrubQuat(t.rot);
+    let ss = scrubVec3(t.scale, 1.0);
+    ScrubTransform {
+        value: Transform { pos: sp.value, rot: sr.value, scale: ss.value },
+        scrubbed: sp.scrubbed + sr.scrubbed + ss.scrubbed,
+    }
+}
+
+pub def approxEq(a: Float, b: Float, eps: Float): Bool =
+    abs(a - b) <= eps

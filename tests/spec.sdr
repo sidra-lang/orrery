@@ -1,0 +1,546 @@
+// End-to-End & Unit Verification Suite for `orrery.sdr` (`sidra test`).
+// Covers:
+//   1. 2D Scenario: top-down multi-entity movement, 2D AABB/Circle collision, Grid2 raycast,
+//      who-ate-input routing trace (modal interception), and 1-bit ULP perturbation replayDiff.
+//   2. 3D + 2.5D Scenario: 3D Capsule/Sphere/AABB3 collisions, 3D Bvh3 raycast picking,
+//      2.5D mixed Transform layering, and Argus `feel` anomaly detection (clipping, OOB, NaN scrub).
+//   3. 16-Way Parallel Headless Determinism Stress Test: 16 completely isolated concurrent worlds
+//      running identical seeds + inputs with bit-exact WorldDigest agreement.
+//   4. Pure-Sidra JSON codec, compact `< 2k` token MCP Toolset schema & dispatch, and `llms.txt` gen.
+
+use std.option.{Option, Some, None}
+use std.result.{Ok, Err}
+use std.list.{listLen, listNth}
+use std.vec.{Vec, vecNew, vecPush, vecLen, vecAt}
+use std.str.{intToStr, strContains, strStartsWith}
+use std.math.{isFinite, abs}
+use std.codec.{Value, VObj, VArr, VStr, VInt, VBool, (:=)}
+use sys.fs.readFile
+
+use orrery.{
+    // Layer 1: Math
+    Vec2, Vec3, Quat, Transform,
+    vec2, vec3, vec3Zero, vec3One, quatIdentity, quatFromAxisAngle, quatFromAxisZ, quatToRotZ,
+    quatRotateVec3, transform2d, transform25d, transform3d, transformPos2, transformRotZ,
+    transformSetPos2, transformPoint, transformCompose,
+    canonicalZero, floatCanonicalBits, scrubFloat, scrubVec3, scrubQuat, scrubTransform, approxEq,
+    // Layer 1: RNG
+    rngFromSeed, rngNextInt, rngNextFloat01, rngRangeInt, rngFork, rotl64,
+    // Layer 1: Spatial
+    Aabb2, Circle, Ray2, Aabb3, Sphere, Capsule, Ray3,
+    ColAabb2, ColCircle, ColAabb3, ColSphere, ColCapsule,
+    aabb2, aabb2FromCenterHalf, circle, ray2,
+    aabb3, aabb3FromCenterHalf, sphere, capsule, ray3,
+    aabb2Overlaps, aabb3Overlaps, circleOverlaps, circleAabb2Overlaps,
+    sphereOverlaps, sphereAabb3Overlaps, capsuleOverlaps, capsuleSphereOverlaps, capsuleAabb3Overlaps,
+    ray2Aabb2Intersect, ray3Aabb3Intersect, ray3SphereIntersect, ray3CapsuleIntersect,
+    sweepAabb2, sweepAabb3, sweepCircleAabb2, sweepSphereAabb3,
+    overlapColliders, raycastCollider,
+    grid2New, grid2Insert, grid2QueryAabb,
+    Bvh3Item, bvh3Build, bvh3QueryAabb,
+    // Layer 1: World
+    EntityId, entityIdPack, entityIdUnpack,
+    accumAdvance, FIXED_STEP_UNITS,
+    ConsumerNone, ConsumerModal, ConsumerMenu, ConsumerGameplay, ConsumerSystem,
+    inputAction, inputMove, inputSystem, inputFrame,
+    World, worldNew, worldTick, worldAliveCount, worldNonfiniteScrubbed,
+    worldSetBounds, worldSetBounds2d, worldSetResolveCollisions, worldSetPlayer,
+    worldOpenModal, worldCloseModal, worldOpenMenu, worldCloseMenu,
+    worldNextRngInt, worldNextRngRangeInt,
+    worldSpawn2d, worldSpawn25d, worldSpawn3d,
+    worldIsAlive, worldDespawn, worldGetEntity, worldUpdateEntity, worldSetVel, worldSetPos, Entity,
+    worldRaycast2, worldRaycast3, worldDigest, worldStepTick, worldAdvanceTime,
+    worldExportReplay, replayDiff,
+    // Layer 2: Argus
+    argusStep, argusGetEntities, argusGetInputTrace, argusGetFeelReport, argusDiffReplays,
+    valueToJson, parseJson,
+    argusMcpTools, argusMcpToolsetTools, argusMcpSchemaJson, argusMcpTokenEstimate,
+    argusDispatchMcpTool, generateLlmsTxt,
+    runParallelInstances, verifyDeterminismParallel, runParallelSeeds
+}
+
+def gPassed: Cell Int = cell 0
+def gFailed: Cell Int = cell 0
+
+def check(name: String, cond: Bool): Void =
+    if (cond) {
+        gPassed <- @gPassed + 1
+    } else {
+        gFailed <- @gFailed + 1;
+        printLn("FAIL: " + name)
+    }
+
+// ============================================================================
+// 1. Core Math, NaN Scrubbing, PRNG & Generational EntityId Tests
+// ============================================================================
+
+def testMathAndScrub(): Void = {
+    // Unified 2D / 2.5D / 3D Transform
+    let t2 = transform2d(3.0, 4.0, 1.5707963267948966);
+    check("math.2d.z_zero", t2.pos.z == 0.0);
+    check("math.2d.pos2", transformPos2(t2) == vec2(3.0, 4.0));
+    check("math.2d.rotZ", approxEq(transformRotZ(t2), 1.5707963267948966, 1.0e-6));
+
+    // 2.5D preserves Z elevation when setting planar (x, y)
+    let t25 = transform25d(1.0, 2.0, 7.5, 0.0);
+    let t25Moved = transformSetPos2(t25, vec2(10.0, -3.0));
+    check("math.25d.preserve_z", t25Moved.pos.x == 10.0 && t25Moved.pos.y == -3.0 && t25Moved.pos.z == 7.5);
+
+    // 3D quaternion rotation (+X rotated 90 deg around +Y -> -Z)
+    let q90y = quatFromAxisAngle(vec3(0.0, 1.0, 0.0), 1.5707963267948966);
+    let rVec = quatRotateVec3(q90y, vec3(1.0, 0.0, 0.0));
+    check("math.quat.rotY90", approxEq(rVec.x, 0.0, 1.0e-6) && approxEq(rVec.y, 0.0, 1.0e-6) && approxEq(rVec.z, -1.0, 1.0e-6));
+
+    // Signed zero canonicalization (-0.0 == +0.0 bits)
+    let negZero = -0.0;
+    check("math.canonical_zero_bits", floatCanonicalBits(negZero) == floatCanonicalBits(0.0));
+
+    // NaN / Inf scrubbing + exact counters
+    let nanVal = 0.0 / 0.0;
+    let infVal = 1.0 / 0.0;
+    let st = scrubTransform(Transform {
+        pos: vec3(nanVal, 2.0, infVal),
+        rot: Quat { x: 0.0, y: nanVal, z: 0.0, w: 1.0 },
+        scale: vec3(1.0, -infVal, 1.0),
+    });
+    check("math.scrub.count_exact", st.scrubbed == 4);
+    check("math.scrub.all_finite",
+        isFinite(st.value.pos.x) && isFinite(st.value.pos.y) && isFinite(st.value.pos.z)
+        && isFinite(st.value.rot.y) && isFinite(st.value.scale.y)
+        && st.value.pos.x == 0.0 && st.value.pos.y == 2.0 && st.value.pos.z == 0.0
+        && st.value.rot == quatIdentity() && st.value.scale.y == 1.0)
+}
+
+def testRngDeterminism(): Void = {
+    let r1 = rngFromSeed(42);
+    let r2 = rngFromSeed(42);
+    let a1 = rngNextInt(r1);
+    let a2 = rngNextInt(r2);
+    check("rng.same_seed_same_int", a1.value == a2.value && a1.rng == a2.rng && a1.rng.draws == 1);
+
+    let rZero = rngFromSeed(0);
+    let zOut = rngNextInt(rZero);
+    check("rng.zero_seed_non_degenerate", zOut.value != 0);
+
+    let fOut = rngNextFloat01(a1.rng);
+    check("rng.float01_bounds", fOut.value >= 0.0 && fOut.value < 1.0);
+
+    let rgOut = rngRangeInt(fOut.rng, -10, 10);
+    check("rng.range_int_bounds", rgOut.value >= -10 && rgOut.value < 10);
+
+    let forkA = rngFork(r1, 1);
+    let forkB = rngFork(r1, 2);
+    check("rng.fork_distinct", rngNextInt(forkA).value != rngNextInt(forkB).value);
+    check("rng.rotl_inv", rotl64(rotl64(123456789, 23), 41) == 123456789)
+}
+
+def testGenerationalEntityAndAccumulator(): Void = {
+    let packed = entityIdPack(123, 7);
+    let unpacked = entityIdUnpack(packed);
+    check("entity.pack_unpack", unpacked.slot == 123 && unpacked.gen == 7);
+
+    let w = worldNew(77);
+    let e1 = worldSpawn2d(w, "a", 0.0, 0.0, 0.0, None, false, 10.0);
+    check("entity.alive_after_spawn", worldIsAlive(w, e1) && worldAliveCount(w) == 1);
+    check("entity.despawn_ok", worldDespawn(w, e1));
+    check("entity.double_free_rejected", !worldDespawn(w, e1));
+    check("entity.dead_after_despawn", !worldIsAlive(w, e1) && worldAliveCount(w) == 0);
+
+    // Reallocate same slot -> generation bumps; stale handle `e1` stays invalid (ABA-free!)
+    let e2 = worldSpawn2d(w, "b", 1.0, 1.0, 0.0, None, false, 20.0);
+    check("entity.slot_reused_gen_bumped", e2.slot == e1.slot && e2.gen == e1.gen + 1);
+    check("entity.stale_handle_invalid", !worldIsAlive(w, e1) && worldIsAlive(w, e2));
+    check("entity.stale_despawn_rejected", !worldDespawn(w, e1) && worldIsAlive(w, e2));
+
+    // Exact 60 Hz accumulator: 3500 units = 3 steps + 500 remainder; spiral cap at 8 steps
+    let acc1 = accumAdvance(0, 3500, FIXED_STEP_UNITS, 8);
+    check("accum.exact_conservation", acc1.steps == 3 && acc1.nextAccum == 500 && !acc1.clamped);
+    let acc2 = accumAdvance(acc1.nextAccum, 500, FIXED_STEP_UNITS, 8);
+    check("accum.carry_over", acc2.steps == 1 && acc2.nextAccum == 0 && !acc2.clamped);
+    let accCap = accumAdvance(0, 50000, FIXED_STEP_UNITS, 8);
+    check("accum.spiral_cap", accCap.steps == 8 && accCap.clamped && accCap.nextAccum == 0);
+
+    let stepped = worldAdvanceTime(w, 2500, Nil);
+    check("world.advance_time_steps", stepped == 2 && worldTick(w) == 2)
+}
+
+// ============================================================================
+// 2. E2E Scenario 1: 2D Top-Down Movement, Collision, Input Trace & 1-bit Replay Diff
+// ============================================================================
+
+def build2dArenaWorld(seed: Int): (World, EntityId, EntityId) = {
+    let w = worldNew(seed);
+    worldSetBounds2d(w, aabb2(-20.0, -20.0, 20.0, 20.0));
+    let player = worldSpawn2d(
+        w, "player", 0.0, 0.0, 0.0,
+        Some(ColCircle(circle(0.0, 0.0, 0.5))),
+        true, 100.0
+    );
+    worldSetPlayer(w, player, 6.0);
+    // Static wall (`flags = 2` marks immovable static obstacle) at x = 2.0
+    let wall = worldSpawn2d(
+        w, "wall", 2.0, 0.0, 0.0,
+        Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 0.5, 2.0))),
+        true, 999.0
+    );
+    let _ = worldUpdateEntity(w, wall, (e) -> Entity { ..e, flags: 2 });
+    // Patrol NPC moving vertically
+    let npc = worldSpawn2d(
+        w, "npc", -3.0, -2.0, 0.0,
+        Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 0.4, 0.4))),
+        true, 50.0
+    );
+    let _ = worldSetVel(w, npc, vec3(0.0, 1.5, 0.0));
+    (w, player, wall)
+}
+
+def testScenario2dAndReplayDiff(): Void = {
+    // --- A. 2D movement + collision + Grid2 raycast + who-ate-input ---
+    let (w, player, wall) = build2dArenaWorld(1001);
+
+    // Move right for 30 ticks (0.5s * 6 u/s = 3.0 u): hits static wall at x=1.5 - 0.5 = 1.0!
+    let rep1 = argusStep(w, 30, [inputFrame(0, [inputMove(1.0, 0.0)])]);
+    let pPos1 = match worldGetEntity(w, player) {
+        Some(e) -> e.transform.pos,
+        None -> vec3Zero(),
+    };
+    // Player circle (r=0.5) should be stopped by wall (minX = 1.5), so x <= 1.001!
+    check("2d.collision_blocks_wall", pPos1.x > 0.5 && pPos1.x <= 1.001);
+    check("2d.feel_healthy_after_resolve", rep1.feel.healthy && listLen(rep1.feel.clipAnomalies) == 0);
+
+    // 2D Grid2 raycast from player toward wall hits `wall`.
+    match worldRaycast2(w, ray2(0.0, 0.0, 1.0, 0.0), 10.0, 2.0) {
+        Some((hitId, hit)) -> {
+            // Player is at ~1.0, wall at 1.5..2.5; cast from x=1.1 to hit wall directly.
+            check("2d.raycast_origin_hits", hitId == player || hitId == wall);
+            check("2d.raycast_t_nonneg", hit.t >= 0.0)
+        },
+        None -> check("2d.raycast_origin_hits", false),
+    };
+    match worldRaycast2(w, ray2(0.0, 1.5, 1.0, 0.0), 5.0, 2.0) {
+        Some((hitId, hit)) -> {
+            check("2d.raycast_hits_wall", hitId == wall && approxEq(hit.t, 1.5, 1.0e-5))
+        },
+        None -> check("2d.raycast_hits_wall", false),
+    };
+
+    // Sweep 2D test
+    match sweepAabb2(aabb2(0.0, 0.0, 1.0, 1.0), vec2(4.0, 0.0), aabb2(3.0, 0.0, 4.0, 1.0)) {
+        Some(sh) -> check("2d.sweep_aabb2_exact", approxEq(sh.t, 0.5, 1.0e-5) && sh.normal.x == -1.0),
+        None -> check("2d.sweep_aabb2_exact", false),
+    };
+
+    // Who-ate-input: open upgrade modal -> "jump" MUST be intercepted by modal, NOT gameplay!
+    worldOpenModal(w, "upgrade_modal");
+    let _ = argusStep(w, 1, [inputFrame(worldTick(w), [inputAction("jump", true)])]);
+    let pAfterBlocked = match worldGetEntity(w, player) {
+        Some(e) -> e,
+        None -> panic("player missing"),
+    };
+    check("2d.modal_blocks_jump_flag", (pAfterBlocked.flags & 1) == 0);
+
+    // Send system close_modal, then jump -> now gameplay receives it!
+    let _ = argusStep(w, 1, [inputFrame(worldTick(w), [inputSystem("close_modal", true)])]);
+    let _ = argusStep(w, 1, [inputFrame(worldTick(w), [inputAction("jump", true)])]);
+    let pAfterJump = match worldGetEntity(w, player) {
+        Some(e) -> e,
+        None -> panic("player missing"),
+    };
+    check("2d.jump_after_modal_close", (pAfterJump.flags & 1) == 1);
+
+    let trace = argusGetInputTrace(w);
+    // Trace entries: [0]=move(gameplay), [1]=jump(modal), [2]=close_modal(system), [3]=jump(gameplay)
+    check("2d.trace_len_4", listLen(trace) == 4);
+    let modalAte = match listNth(trace, 1) {
+        Some(tr) -> tr.actionKey == "jump" && tr.consumer == ConsumerModal("upgrade_modal") && tr.consumed,
+        None -> false,
+    };
+    let sysClosed = match listNth(trace, 2) {
+        Some(tr) -> tr.actionKey == "close_modal" && tr.consumer == ConsumerSystem("system"),
+        None -> false,
+    };
+    let gameGot = match listNth(trace, 3) {
+        Some(tr) -> tr.actionKey == "jump" && tr.consumer == ConsumerGameplay(player),
+        None -> false,
+    };
+    check("2d.who_ate_input_modal", modalAte);
+    check("2d.who_ate_input_system", sysClosed);
+    check("2d.who_ate_input_gameplay", gameGot);
+
+    // --- B. Deliberate 1-bit ULP perturbation -> pinpoint replayDiff ---
+    let (wBase, pBase, _) = build2dArenaWorld(2025);
+    let (wPert, pPert, _) = build2dArenaWorld(2025);
+    let script = [
+        inputFrame(0, [inputMove(0.5, 0.25)]),
+        inputFrame(10, [inputMove(-0.2, 0.8)]),
+    ];
+    // Run baseline 20 ticks
+    let _ = argusStep(wBase, 20, script);
+    // Run perturbed: identical for ticks 0..11, inject 1-bit ULP nudge into `pPert.pos.x` before tick 12!
+    let _ = argusStep(wPert, 11, script);
+    let curPos = match worldGetEntity(wPert, pPert) {
+        Some(e) -> e.transform.pos,
+        None -> vec3Zero(),
+    };
+    let nudgedX = bits64ToFloat(floatToBits64(curPos.x) ^ 1);
+    let _ = worldSetPos(wPert, pPert, vec3(nudgedX, curPos.y, curPos.z));
+    let _ = argusStep(wPert, 9, script);
+
+    let logBase = worldExportReplay(wBase);
+    let logPert = worldExportReplay(wPert);
+    // Identical replay self-diff must be None
+    check("2d.replay_diff_identical_none", match argusDiffReplays(logBase, logBase) { None -> true, Some(_) -> false });
+    // Perturbed replay must pinpoint tick 12 (record index 11 -> tick == 12), exact entity `pPert`, field `"pos.x"`!
+    match argusDiffReplays(logBase, logPert) {
+        Some(div) -> {
+            check("2d.replay_diff_exact_tick", div.tick == 12);
+            check("2d.replay_diff_exact_entity", div.entityId == Some(pBase));
+            check("2d.replay_diff_exact_field", div.field == "pos.x")
+        },
+        None -> check("2d.replay_diff_detected", false),
+    }
+}
+
+// ============================================================================
+// 3. E2E Scenario 2: 3D Capsule/AABB3 Collision, Bvh3 Ray Picking, 2.5D & Feel Probe
+// ============================================================================
+
+def testScenario3dAndFeel(): Void = {
+    // Direct 3D primitive tests
+    let capA = capsule(vec3(0.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0), 0.5);
+    let capB = capsule(vec3(0.8, 0.5, 0.0), vec3(0.8, 2.5, 0.0), 0.5);
+    let capFar = capsule(vec3(5.0, 0.0, 0.0), vec3(5.0, 2.0, 0.0), 0.5);
+    let box3 = aabb3(0.3, 0.0, -1.0, 2.0, 2.0, 1.0);
+    let boxFar = aabb3(10.0, 0.0, -1.0, 12.0, 2.0, 1.0);
+    check("3d.capsule_capsule_overlap", capsuleOverlaps(capA, capB) && !capsuleOverlaps(capA, capFar));
+    check("3d.capsule_aabb3_overlap", capsuleAabb3Overlaps(capA, box3) && !capsuleAabb3Overlaps(capA, boxFar));
+    check("3d.capsule_sphere_overlap",
+        capsuleSphereOverlaps(capA, sphere(vec3(0.7, 1.0, 0.0), 0.3))
+        && !capsuleSphereOverlaps(capA, sphere(vec3(2.0, 1.0, 0.0), 0.3)));
+
+    // 3D Sweep AABB3 & Sphere
+    match sweepAabb3(aabb3(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), vec3(0.0, 0.0, 4.0), aabb3(0.0, 0.0, 3.0, 1.0, 1.0, 4.0)) {
+        Some(sh) -> check("3d.sweep_aabb3_exact", approxEq(sh.t, 0.5, 1.0e-5) && sh.normal.z == -1.0),
+        None -> check("3d.sweep_aabb3_exact", false),
+    };
+    match sweepSphereAabb3(sphere(vec3(0.0, 0.0, 0.0), 0.5), vec3(4.0, 0.0, 0.0), aabb3(2.5, -1.0, -1.0, 3.5, 1.0, 1.0)) {
+        Some(sh) -> check("3d.sweep_sphere_aabb3_exact", approxEq(sh.t, 0.5, 1.0e-5)),
+        None -> check("3d.sweep_sphere_aabb3_exact", false),
+    };
+
+    // World with 3D Capsule, 3D AABB3 pillar, 3D Sphere target, and 2.5D sprite platform
+    let w = worldNew(3030);
+    worldSetBounds(w, aabb3(-50.0, -50.0, -50.0, 50.0, 50.0, 50.0));
+    worldSetResolveCollisions(w, false); // Disable auto-resolve to verify blind `feel` clip detection!
+
+    let hero = worldSpawn3d(
+        w, "hero_capsule", vec3(0.0, 1.0, 0.0), quatIdentity(), vec3One(),
+        Some(ColCapsule(capsule(vec3(0.0, -0.5, 0.0), vec3(0.0, 0.5, 0.0), 0.5))),
+        true, 100.0
+    );
+    let pillar = worldSpawn3d(
+        w, "pillar_box", vec3(0.6, 1.0, 0.0), quatIdentity(), vec3One(),
+        Some(ColAabb3(aabb3FromCenterHalf(vec3Zero(), vec3(0.5, 1.5, 0.5)))),
+        true, 500.0
+    );
+    let orb = worldSpawn3d(
+        w, "target_orb", vec3(0.0, 1.0, -8.0), quatIdentity(), vec3One(),
+        Some(ColSphere(sphere(vec3Zero(), 1.0))),
+        true, 25.0
+    );
+    // 2.5D layered decal / floating platform at z = 3.5
+    let plat25 = worldSpawn25d(
+        w, "platform_25d", 3, 5.0, 2.0, 3.5, 0.25,
+        Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 1.0, 1.0))),
+        false, 1.0
+    );
+
+    // 2.5D transform verification
+    match worldGetEntity(w, plat25) {
+        Some(e) -> check("25d.entity_layer_and_z", e.layer == 3 && e.transform.pos.z == 3.5 && approxEq(transformRotZ(e.transform), 0.25, 1.0e-5)),
+        None -> check("25d.entity_layer_and_z", false),
+    };
+
+    // 3D BVH ray picking from z = +5 toward -Z: hits `hero` capsule FIRST (z = 0.5 -> t = 4.5), NOT `orb` behind it!
+    match worldRaycast3(w, ray3(vec3(0.0, 1.0, 5.0), vec3(0.0, 0.0, -1.0)), 30.0) {
+        Some((hitId, hit)) -> check("3d.bvh_raycast_hits_capsule_first", hitId == hero && approxEq(hit.t, 4.5, 1.0e-5)),
+        None -> check("3d.bvh_raycast_hits_capsule_first", false),
+    };
+    // Ray from z = -2 toward -Z: skips hero, hits `orb` sphere at z = -7.0 (t = 5.0)!
+    match worldRaycast3(w, ray3(vec3(0.0, 1.0, -2.0), vec3(0.0, 0.0, -1.0)), 30.0) {
+        Some((hitId, hit)) -> check("3d.bvh_raycast_hits_sphere", hitId == orb && approxEq(hit.t, 5.0, 1.0e-5)),
+        None -> check("3d.bvh_raycast_hits_sphere", false),
+    };
+    // Ray hitting 3D AABB3 pillar from +X at z=0 (must NOT falsely hit 2.5D platform floating at z=3.5)
+    match worldRaycast3(w, ray3(vec3(5.0, 1.0, 0.0), vec3(-1.0, 0.0, 0.0)), 20.0) {
+        Some((hitId, hit)) -> check("3d.bvh_raycast_hits_aabb3", hitId == pillar && approxEq(hit.t, 3.9, 1.0e-5)),
+        None -> check("3d.bvh_raycast_hits_aabb3", false),
+    };
+    // Ray at z=3.5 DOES hit the 2.5D platform (`plat25` at x=5, y=2, z=3.5, half-size=1)
+    match worldRaycast3(w, ray3(vec3(2.0, 2.0, 3.5), vec3(1.0, 0.0, 0.0)), 10.0) {
+        Some((hitId, hit)) -> check("25d.bvh_raycast_hits_elevated_platform", hitId == plat25 && approxEq(hit.t, 2.0, 1.0e-5)),
+        None -> check("25d.bvh_raycast_hits_elevated_platform", false),
+    };
+
+    // Argus `feel` probe detects hero_capsule <-> pillar_box clipping!
+    let feel1 = argusGetFeelReport(w);
+    check("3d.feel_detects_clip", !feel1.healthy && listLen(feel1.clipAnomalies) == 1);
+    let clipPairOk = match listNth(feel1.clipAnomalies, 0) {
+        Some(c) -> c.entityA == hero && c.entityB == pillar && c.depth > 0.35,
+        None -> false,
+    };
+    check("3d.feel_clip_pair_and_depth", clipPairOk);
+
+    // Move `orb` out of bounds and inject a NaN into its velocity -> `feel` detects OOB & NaN scrub!
+    let _ = worldSetPos(w, orb, vec3(99.0, 0.0, 0.0));
+    let _ = worldSetVel(w, orb, vec3(0.0 / 0.0, 0.0, 0.0));
+    let feel2 = argusGetFeelReport(w);
+    check("3d.feel_detects_oob", listLen(feel2.oobAnomalies) == 1);
+    check("3d.feel_detects_nan_scrub", feel2.nonfiniteScrubbed == 1 && worldNonfiniteScrubbed(w) == 1)
+}
+
+// ============================================================================
+// 4. E2E Scenario 3: 16-Way Parallel Headless Determinism Stress Test
+// ============================================================================
+
+def setupParallelWorld(_instId: Int, seed: Int): World = {
+    let w = worldNew(seed);
+    worldSetBounds(w, aabb3(-100.0, -100.0, -100.0, 100.0, 100.0, 100.0));
+    let player = worldSpawn2d(
+        w, "player", 0.0, 0.0, 0.0,
+        Some(ColCircle(circle(0.0, 0.0, 0.5))),
+        true, 100.0
+    );
+    worldSetPlayer(w, player, 8.0);
+    // Spawn 8 mixed 2D / 2.5D / 3D entities using explicit deterministic world PRNG
+    let i = cell 0;
+    while (@i < 8) {
+        let rx = intToFloat(worldNextRngRangeInt(w, -15, 16));
+        let ry = intToFloat(worldNextRngRangeInt(w, -15, 16));
+        let vx = intToFloat(worldNextRngRangeInt(w, -4, 5));
+        let vy = intToFloat(worldNextRngRangeInt(w, -4, 5));
+        let eid = if (@i % 3 == 0) {
+            worldSpawn2d(w, "mob2d_" + intToStr(@i), rx, ry, 0.0, Some(ColCircle(circle(0.0, 0.0, 0.4))), true, 40.0)
+        } else if (@i % 3 == 1) {
+            worldSpawn25d(w, "mob25d_" + intToStr(@i), @i, rx, ry, 1.5, 0.1, Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 0.5, 0.5))), true, 60.0)
+        } else {
+            worldSpawn3d(
+                w, "mob3d_" + intToStr(@i), vec3(rx, ry, 0.0), quatIdentity(), vec3One(),
+                Some(ColCapsule(capsule(vec3(0.0, -0.3, 0.0), vec3(0.0, 0.3, 0.0), 0.35))),
+                true, 80.0
+            )
+        };
+        let _ = worldSetVel(w, eid, vec3(vx, vy, 0.0));
+        i <- @i + 1
+    };
+    w
+}
+
+def testParallel16Determinism(): Void = {
+    let inputs = [
+        inputFrame(0, [inputMove(1.0, 0.5)]),
+        inputFrame(30, [inputMove(-0.7, 1.0)]),
+        inputFrame(60, [inputAction("jump", true)]),
+        inputFrame(90, [inputMove(0.0, -1.0)]),
+        inputFrame(120, [inputAction("stop", true)]),
+    ];
+    // Run 16 isolated worlds in parallel for 180 ticks (3 full seconds at 60 Hz)
+    let report = verifyDeterminismParallel(16, 424242, 180, inputs, setupParallelWorld);
+    check("parallel16.count_16", report.concurrency == 16 && listLen(report.summaries) == 16);
+    check("parallel16.bit_exact_identical", report.allIdentical && report.mismatchInstance == None);
+    check("parallel16.hash_len_64", strLen(report.referenceHash) == 64);
+
+    // Cross-check against a fresh single-threaded run on the main thread
+    let single = setupParallelWorld(0, 424242);
+    let singleRep = argusStep(single, 180, inputs);
+    check("parallel16.matches_single_thread", singleRep.digest.combinedHash == report.referenceHash);
+
+    // Run 16 distinct seeds in parallel -> confirm distinct worlds execute cleanly without interference
+    let multiSeeds = runParallelSeeds(9000, 16, 30, inputs, setupParallelWorld);
+    let h0 = match listNth(multiSeeds, 0) { Some(s) -> s.combinedHash, None -> "" };
+    let h1 = match listNth(multiSeeds, 1) { Some(s) -> s.combinedHash, None -> "" };
+    check("parallel16.distinct_seeds_differ", listLen(multiSeeds) == 16 && h0 != "" && h0 != h1)
+}
+
+// ============================================================================
+// 5. Argus JSON Codec, Compact `< 2k` Token MCP Toolset & `llms.txt` Generation
+// ============================================================================
+
+def testArgusJsonMcpAndLlmsTxt(): Void = {
+    // Pure-Sidra JSON round-trip
+    let sample = VObj([
+        "engine" := "orrery",
+        "version" := 1,
+        "ok" := true,
+        "items" := VArr([VStr("line1\nline2"), VStr("quote\"here"), VInt(-42)]),
+    ]);
+    let encoded = valueToJson(sample);
+    match parseJson(encoded) {
+        Ok(decoded) -> check("argus.json_roundtrip", valueToJson(decoded) == encoded),
+        Err(_) -> check("argus.json_roundtrip", false),
+    };
+
+    // MCP Toolset structure & strict < 2000 token budget
+    let tools = argusMcpTools();
+    let simTools = argusMcpToolsetTools("sim");
+    let inspTools = argusMcpToolsetTools("inspect");
+    let critTools = argusMcpToolsetTools("critic");
+    check("argus.mcp_3_toolsets", listLen(simTools) >= 2 && listLen(inspTools) >= 3 && listLen(critTools) >= 2 && listLen(tools) == 7);
+
+    let schemaJson = argusMcpSchemaJson();
+    let tokEst = argusMcpTokenEstimate();
+    check("argus.mcp_schema_valid_json", match parseJson(schemaJson) { Ok(_) -> true, Err(_) -> false });
+    check("argus.mcp_schema_under_2k_tokens", tokEst > 100 && tokEst < 2000);
+
+    // Live MCP JSON dispatch on a World
+    let (w, _, _) = build2dArenaWorld(555);
+    match argusDispatchMcpTool(w, "sim.step", "{\"ticks\":5,\"inputs\":[{\"tick\":0,\"actions\":[{\"key\":\"right\",\"pressed\":true}]}]}") {
+        Ok(outJson) -> {
+            check("argus.mcp_dispatch_step_ok", strContains(outJson, "\"end_tick\":5") && strContains(outJson, "\"digest\""));
+            check("argus.mcp_dispatch_step_valid_json", match parseJson(outJson) { Ok(_) -> true, Err(_) -> false })
+        },
+        Err(_) -> check("argus.mcp_dispatch_step_ok", false),
+    };
+    match argusDispatchMcpTool(w, "inspect.entities", "{}") {
+        Ok(outJson) -> check("argus.mcp_dispatch_entities", strContains(outJson, "\"player\"") && strContains(outJson, "\"wall\"")),
+        Err(_) -> check("argus.mcp_dispatch_entities", false),
+    };
+    match argusDispatchMcpTool(w, "critic.feel", "{}") {
+        Ok(outJson) -> check("argus.mcp_dispatch_feel", strContains(outJson, "\"healthy\":true")),
+        Err(_) -> check("argus.mcp_dispatch_feel", false),
+    };
+
+    // Source-driven `llms.txt` generation from actual repository `.sdr` source files
+    let mathSrc = match readFile("src/sim/math.sdr") { Ok(s) -> s, Err(_) -> "" };
+    let worldSrc = match readFile("src/sim/world.sdr") { Ok(s) -> s, Err(_) -> "" };
+    let introSrc = match readFile("src/argus/introspect.sdr") { Ok(s) -> s, Err(_) -> "" };
+    let llms = generateLlmsTxt(
+        "orrery.sdr",
+        "Pure-Sidra 2D+3D AI-Native deterministic game engine",
+        [
+            ("orrery.sim.math", mathSrc),
+            ("orrery.sim.world", worldSrc),
+            ("orrery.argus.introspect", introSrc),
+        ]
+    );
+    check("argus.llms_txt_header", strStartsWith(llms, "# orrery.sdr"));
+    check("argus.llms_txt_mcp_section", strContains(llms, "sim.step") && strContains(llms, "critic.feel"));
+    check("argus.llms_txt_extracted_apis",
+        strContains(llms, "pub verified def scrubTransform")
+        && strContains(llms, "pub def replayDiff")
+        && strContains(llms, "pub def argusGetFeelReport"))
+}
+
+pub def main(): Void = {
+    testMathAndScrub();
+    testRngDeterminism();
+    testGenerationalEntityAndAccumulator();
+    testScenario2dAndReplayDiff();
+    testScenario3dAndFeel();
+    testParallel16Determinism();
+    testArgusJsonMcpAndLlmsTxt();
+    let passed = @gPassed;
+    let failed = @gFailed;
+    printLn("orrery.sdr spec: " + intToStr(passed) + " passed, " + intToStr(failed) + " failed (MCP schema ~" + intToStr(argusMcpTokenEstimate()) + " tokens)");
+    if (failed > 0) panic("orrery.sdr spec failed")
+}

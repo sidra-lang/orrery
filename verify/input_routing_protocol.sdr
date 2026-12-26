@@ -1,0 +1,77 @@
+// ∞-step inductive protocol proof (`--protocol --induction`) for Orrery's
+// `who-ate-input` routing priority kernel (`orrery.sim.world.routeInputKernel`).
+//
+// Proves across unbounded UI/gameplay transitions:
+//   1. Non-system input while modal is open NEVER reaches gameplay (route == 2).
+//   2. Non-system input while menu is open (and no modal) NEVER reaches gameplay (route == 3).
+//   3. System actions ALWAYS route to system (route == 1) regardless of UI state.
+//   4. Gameplay input reaches gameplay (route == 4) iff no modal, no menu, and target exists.
+//
+// Run via:
+//   sidra verify --pkg orrery=./src --timeout 30000 verify/input_routing_protocol.sdr --protocol --induction
+
+use orrery.sim.world.routeInputKernel
+
+data InputProtoState {
+    modalOpen: Bool,
+    menuOpen: Bool,
+    hasPlayer: Bool,
+    lastRoute: Int,
+    lastWasSystem: Bool,
+    prevModal: Bool,
+    prevMenu: Bool,
+    prevHasPlayer: Bool,
+    hasDispatched: Bool,
+} : Eq
+
+def protocolInit(): InputProtoState = InputProtoState {
+    modalOpen: false,
+    menuOpen: false,
+    hasPlayer: true,
+    lastRoute: 0,
+    lastWasSystem: false,
+    prevModal: false,
+    prevMenu: false,
+    prevHasPlayer: true,
+    hasDispatched: false,
+}
+
+def protocolStep_setUi(p: InputProtoState, modalOpen: Bool, menuOpen: Bool, hasPlayer: Bool): InputProtoState =
+    InputProtoState {
+        modalOpen: modalOpen,
+        menuOpen: menuOpen,
+        hasPlayer: hasPlayer,
+        lastRoute: p.lastRoute,
+        lastWasSystem: p.lastWasSystem,
+        prevModal: p.prevModal,
+        prevMenu: p.prevMenu,
+        prevHasPlayer: p.prevHasPlayer,
+        hasDispatched: p.hasDispatched,
+    }
+
+def protocolStep_dispatch(p: InputProtoState, isSystem: Bool): InputProtoState = {
+    let r = routeInputKernel(p.modalOpen, p.menuOpen, p.hasPlayer, isSystem);
+    InputProtoState {
+        modalOpen: p.modalOpen,
+        menuOpen: p.menuOpen,
+        hasPlayer: p.hasPlayer,
+        lastRoute: r,
+        lastWasSystem: isSystem,
+        prevModal: p.modalOpen,
+        prevMenu: p.menuOpen,
+        prevHasPlayer: p.hasPlayer,
+        hasDispatched: true,
+    }
+}
+
+def protocolInvariant(p: InputProtoState): Bool = {
+    let rangeOk = p.lastRoute >= 0 && p.lastRoute <= 4;
+    let routeOk = p.hasDispatched ==> (
+        (p.lastWasSystem ==> p.lastRoute == 1)
+        && ((!p.lastWasSystem && p.prevModal) ==> p.lastRoute == 2)
+        && ((!p.lastWasSystem && !p.prevModal && p.prevMenu) ==> p.lastRoute == 3)
+        && ((!p.lastWasSystem && !p.prevModal && !p.prevMenu && p.prevHasPlayer) ==> p.lastRoute == 4)
+        && ((!p.lastWasSystem && !p.prevModal && !p.prevMenu && !p.prevHasPlayer) ==> p.lastRoute == 0)
+    );
+    rangeOk && routeOk
+}

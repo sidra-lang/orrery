@@ -1,0 +1,1022 @@
+// Argus Headless Introspection, Pure-Sidra JSON Codec, Compact MCP Toolset &
+// Source-Driven `llms.txt` Generator (`orrery.argus.introspect`).
+// Layer 2 (argus): depends only on Layer 1 (`orrery.sim.*`) and Sidra stdlib.
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.list.{listLen, listRev, listMap}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt, vecToList}
+use std.bytes.{
+    Bytes, bytesNew, bytesLen, bytesPushByte, bytesPushChar, bytesPushStr,
+    bytesPushLine, bytesPushInt, bytesToString
+}
+use std.str.{
+    intToStr, floatToStr, parseInt, parseFloat, strTrim, strStartsWith, strSplitChar
+}
+use std.math.isFinite
+use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj, (:=)}
+use orrery.sim.math.{Vec3, Quat, Transform, canonicalZero}
+use orrery.sim.spatial.{
+    Collider, ColAabb2, ColCircle, ColAabb3, ColSphere, ColCapsule,
+    aabb3ContainsPoint, overlapColliders
+}
+use orrery.sim.world.{
+    EntityId, Entity, InputAction, InputFrame, InputConsumer,
+    ConsumerNone, ConsumerModal, ConsumerMenu, ConsumerGameplay, ConsumerSystem,
+    InputTraceEntry, WorldDigest, ReplayLog, ReplayDivergence, World,
+    worldTick, worldAliveCount, worldBounds, worldNonfiniteScrubbed,
+    worldEntitiesSorted, worldInputTrace, worldDigest, worldStepTick,
+    entityWorldCollider, replayDiff
+}
+
+// ============================================================================
+// Frozen Introspection Data Types
+// ============================================================================
+
+pub data EntityInfo {
+    id: EntityId,
+    tag: String,
+    layer: Int,
+    transform: Transform,
+    vel: Vec3,
+    hp: Float,
+    flags: Int,
+    solid: Bool,
+    active: Bool,
+    colliderKind: String,
+} : Eq
+
+pub data ClipAnomaly {
+    entityA: EntityId,
+    entityB: EntityId,
+    tagA: String,
+    tagB: String,
+    depth: Float,
+    point: Vec3,
+} : Eq
+
+pub data OobAnomaly {
+    entityId: EntityId,
+    tag: String,
+    pos: Vec3,
+} : Eq
+
+pub data FeelReport {
+    tick: Int,
+    clipAnomalies: List ClipAnomaly,
+    oobAnomalies: List OobAnomaly,
+    nonfiniteScrubbed: Int,
+    unroutedInputs: Int,
+    uiInterceptedInputs: Int,
+    healthy: Bool,
+} : Eq
+
+pub data StepReport {
+    startTick: Int,
+    endTick: Int,
+    stepsExecuted: Int,
+    digest: WorldDigest,
+    aliveCount: Int,
+    inputTraceDelta: List InputTraceEntry,
+    feel: FeelReport,
+} : Eq
+
+pub data McpParam {
+    name: String,
+    kind: String,
+    required: Bool,
+    desc: String,
+} : Eq
+
+pub data McpTool {
+    toolset: String,
+    name: String,
+    desc: String,
+    params: List McpParam,
+} : Eq
+
+// ============================================================================
+// Verified Token Budget Kernel
+// ============================================================================
+
+/// Conservative 4-chars-per-token ceiling estimate (`ceil(chars / 4)`).
+pub verified def estimateTokensFromChars(chars: Int): Int
+    requires chars >= 0 && chars <= 100000000
+    ensures r -> r >= 0 && r * 4 >= chars && r * 4 < chars + 4
+= (chars + 3) / 4
+
+// ============================================================================
+// Frozen Introspection Primitives
+// ============================================================================
+
+def colliderKindName(col: Option Collider): String = match col {
+    None -> "none",
+    Some(ColAabb2(_)) -> "aabb2",
+    Some(ColCircle(_)) -> "circle",
+    Some(ColAabb3(_)) -> "aabb3",
+    Some(ColSphere(_)) -> "sphere",
+    Some(ColCapsule(_)) -> "capsule",
+}
+
+/// Deterministic canonical list of all alive entities.
+pub def argusGetEntities(w: World): List EntityInfo = {
+    let ents = worldEntitiesSorted(w);
+    let out: Vec EntityInfo = vecNew();
+    let i = cell 0;
+    let n = vecLen(ents);
+    while (@i < n) {
+        let e = vecAt(ents, @i);
+        vecPush(out, EntityInfo {
+            id: e.id,
+            tag: e.tag,
+            layer: e.layer,
+            transform: e.transform,
+            vel: e.vel,
+            hp: e.hp,
+            flags: e.flags,
+            solid: e.solid,
+            active: e.active,
+            colliderKind: colliderKindName(e.localCollider),
+        });
+        i <- @i + 1
+    };
+    vecToList(out)
+}
+
+/// Complete who-ate-input routing log recorded by `w`.
+pub def argusGetInputTrace(w: World): List InputTraceEntry =
+    vecToList(worldInputTrace(w))
+
+/// Blind feel / sanity probe: detects solid interpenetration (clipping),
+/// out-of-bounds entities, NaN/Inf scrubs, and unrouted or UI-intercepted inputs.
+pub def argusGetFeelReport(w: World): FeelReport = {
+    let ents = worldEntitiesSorted(w);
+    let n = vecLen(ents);
+    let clips: Vec ClipAnomaly = vecNew();
+    let oobs: Vec OobAnomaly = vecNew();
+    let wb = worldBounds(w);
+
+    let i = cell 0;
+    while (@i < n) {
+        let ea = vecAt(ents, @i);
+        if (ea.active) {
+            if (wb.enabled && !aabb3ContainsPoint(wb.box, ea.transform.pos)) {
+                vecPush(oobs, OobAnomaly { entityId: ea.id, tag: ea.tag, pos: ea.transform.pos })
+            };
+            if (ea.solid) {
+                match entityWorldCollider(ea) {
+                    Some(ca) -> {
+                        let j = cell (@i + 1);
+                        while (@j < n) {
+                            let eb = vecAt(ents, @j);
+                            if (eb.active && eb.solid) {
+                                match entityWorldCollider(eb) {
+                                    Some(cb) -> match overlapColliders(ca, cb) {
+                                        Some(hit) if (hit.depth > 1.0e-5) ->
+                                            vecPush(clips, ClipAnomaly {
+                                                entityA: ea.id,
+                                                entityB: eb.id,
+                                                tagA: ea.tag,
+                                                tagB: eb.tag,
+                                                depth: hit.depth,
+                                                point: hit.point,
+                                            }),
+                                        _ -> (),
+                                    },
+                                    None -> (),
+                                }
+                            };
+                            j <- @j + 1
+                        }
+                    },
+                    None -> (),
+                }
+            }
+        };
+        i <- @i + 1
+    };
+
+    let trace = worldInputTrace(w);
+    let tn = vecLen(trace);
+    let unrouted = cell 0;
+    let uiAte = cell 0;
+    let k = cell 0;
+    while (@k < tn) {
+        let tr = vecAt(trace, @k);
+        match tr.consumer {
+            ConsumerNone -> unrouted <- @unrouted + 1,
+            ConsumerModal(_) -> uiAte <- @uiAte + 1,
+            ConsumerMenu(_) -> uiAte <- @uiAte + 1,
+            _ -> (),
+        };
+        k <- @k + 1
+    };
+
+    let nf = worldNonfiniteScrubbed(w);
+    let clipList = vecToList(clips);
+    let oobList = vecToList(oobs);
+    FeelReport {
+        tick: worldTick(w),
+        clipAnomalies: clipList,
+        oobAnomalies: oobList,
+        nonfiniteScrubbed: nf,
+        unroutedInputs: @unrouted,
+        uiInterceptedInputs: @uiAte,
+        healthy: vecLen(clips) == 0 && vecLen(oobs) == 0 && nf == 0,
+    }
+}
+
+def findActionsForTick(inputs: List InputFrame, targetTick: Int, stepIdx: Int): List InputAction = {
+    let cur = cell inputs;
+    let acc: Cell (List InputAction) = cell Nil;
+    let idx = cell 0;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(f, rest) -> {
+                cur <- rest;
+                let matches = if (f.tick >= 0) f.tick == targetTick else @idx == stepIdx;
+                if (matches) {
+                    // Append actions preserving order.
+                    let ac = cell f.actions;
+                    while (true) {
+                        match @ac {
+                            Nil -> break,
+                            Cons(a, ar) -> {
+                                acc <- Cons(a, @acc);
+                                ac <- ar
+                            },
+                        }
+                    }
+                };
+                idx <- @idx + 1
+            },
+        }
+    };
+    listRev(@acc)
+}
+
+/// Atomic headless step: advance `w` by `n` deterministic 60 Hz ticks with `inputs`,
+/// returning the resulting `WorldDigest`, newly emitted input trace entries, and `FeelReport`.
+pub def argusStep(w: World, n: Int, inputs: List InputFrame): StepReport = {
+    let startTick = worldTick(w);
+    let traceBefore = vecLen(worldInputTrace(w));
+    let count = if (n < 0) 0 else n;
+    let s = cell 0;
+    while (@s < count) {
+        let t = worldTick(w);
+        let acts = findActionsForTick(inputs, t, @s);
+        let _ = worldStepTick(w, InputFrame { tick: t, actions: acts });
+        s <- @s + 1
+    };
+    let trace = worldInputTrace(w);
+    let traceAfter = vecLen(trace);
+    let delta: Vec InputTraceEntry = vecNew();
+    let i = cell traceBefore;
+    while (@i < traceAfter) {
+        vecPush(delta, vecAt(trace, @i));
+        i <- @i + 1
+    };
+    StepReport {
+        startTick: startTick,
+        endTick: worldTick(w),
+        stepsExecuted: count,
+        digest: worldDigest(w),
+        aliveCount: worldAliveCount(w),
+        inputTraceDelta: vecToList(delta),
+        feel: argusGetFeelReport(w),
+    }
+}
+
+/// Pinpoint divergence diagnosis between two recorded replays.
+pub def argusDiffReplays(expected: ReplayLog, actual: ReplayLog): Option ReplayDivergence =
+    replayDiff(expected, actual)
+
+// ============================================================================
+// Pure-Sidra RFC 8259 JSON Encoder & Decoder (`std.codec.Value`)
+// ============================================================================
+
+def pushJsonEscapedStr(buf: Bytes, s: String): Void = {
+    bytesPushByte(buf, 34); // '"'
+    let n = strLen(s);
+    let i = cell 0;
+    while (@i < n) {
+        let b = strByteAt(s, @i);
+        if (b == 34) {
+            bytesPushStr(buf, "\\\"")
+        } else if (b == 92) {
+            bytesPushStr(buf, "\\\\")
+        } else if (b == 8) {
+            bytesPushStr(buf, "\\b")
+        } else if (b == 12) {
+            bytesPushStr(buf, "\\f")
+        } else if (b == 10) {
+            bytesPushStr(buf, "\\n")
+        } else if (b == 13) {
+            bytesPushStr(buf, "\\r")
+        } else if (b == 9) {
+            bytesPushStr(buf, "\\t")
+        } else if (b >= 0 && b < 32) {
+            let hi = (b >>> 4) & 15;
+            let lo = b & 15;
+            let hexChar = (d: Int) -> if (d < 10) 48 + d else 87 + d;
+            bytesPushStr(buf, "\\u00");
+            bytesPushByte(buf, hexChar(hi));
+            bytesPushByte(buf, hexChar(lo))
+        } else {
+            bytesPushByte(buf, b)
+        };
+        i <- @i + 1
+    };
+    bytesPushByte(buf, 34)
+}
+
+def writeValueJson(buf: Bytes, v: Value): Void = match v {
+    VNull -> bytesPushStr(buf, "null"),
+    VBool(b) -> bytesPushStr(buf, if (b) "true" else "false"),
+    VInt(n) -> bytesPushInt(buf, n),
+    VFloat(f) -> if (isFinite(f)) {
+        bytesPushStr(buf, floatToStr(canonicalZero(f)))
+    } else {
+        bytesPushStr(buf, "null")
+    },
+    VStr(s) -> pushJsonEscapedStr(buf, s),
+    VArr(xs) -> {
+        bytesPushByte(buf, 91); // '['
+        let cur = cell xs;
+        let first = cell true;
+        while (true) {
+            match @cur {
+                Nil -> break,
+                Cons(el, rest) -> {
+                    if (!(@first)) bytesPushByte(buf, 44);
+                    first <- false;
+                    writeValueJson(buf, el);
+                    cur <- rest
+                },
+            }
+        };
+        bytesPushByte(buf, 93) // ']'
+    },
+    VObj(fields) -> {
+        bytesPushByte(buf, 123); // '{'
+        let cur = cell fields;
+        let first = cell true;
+        while (true) {
+            match @cur {
+                Nil -> break,
+                Cons((k, val), rest) -> {
+                    if (!(@first)) bytesPushByte(buf, 44);
+                    first <- false;
+                    pushJsonEscapedStr(buf, k);
+                    bytesPushByte(buf, 58); // ':'
+                    writeValueJson(buf, val);
+                    cur <- rest
+                },
+            }
+        };
+        bytesPushByte(buf, 125) // '}'
+    },
+}
+
+/// Serialize a `std.codec.Value` into compact RFC 8259 JSON.
+pub def valueToJson(v: Value): String = {
+    let buf = bytesNew();
+    writeValueJson(buf, v);
+    bytesToString(buf)
+}
+
+def skipJsonWs(raw: String, pos: Cell Int): Void = {
+    let n = strLen(raw);
+    while (@pos < n) {
+        let b = strByteAt(raw, @pos);
+        if (b == 32 || b == 9 || b == 10 || b == 13) {
+            pos <- @pos + 1
+        } else {
+            break
+        }
+    }
+}
+
+def hexDigitVal(b: Int): Int =
+    if (b >= 48 && b <= 57) b - 48
+    else if (b >= 65 && b <= 70) b - 55
+    else if (b >= 97 && b <= 102) b - 87
+    else -1
+
+def parseJsonString(raw: String, pos: Cell Int): Result String String = {
+    let n = strLen(raw);
+    if (@pos >= n || strByteAt(raw, @pos) != 34) {
+        Err("expected '\"' at byte " + intToStr(@pos))
+    } else {
+        pos <- @pos + 1;
+        let out = bytesNew();
+        let errMsg: Cell (Option String) = cell None;
+        let closed = cell false;
+        while (@pos < n) {
+            let b = strByteAt(raw, @pos);
+            pos <- @pos + 1;
+            if (b == 34) {
+                closed <- true;
+                break
+            } else if (b == 92) {
+                if (@pos >= n) {
+                    errMsg <- Some("unterminated escape");
+                    break
+                };
+                let esc = strByteAt(raw, @pos);
+                pos <- @pos + 1;
+                if (esc == 34) bytesPushByte(out, 34)
+                else if (esc == 92) bytesPushByte(out, 92)
+                else if (esc == 47) bytesPushByte(out, 47)
+                else if (esc == 98) bytesPushByte(out, 8)
+                else if (esc == 102) bytesPushByte(out, 12)
+                else if (esc == 110) bytesPushByte(out, 10)
+                else if (esc == 114) bytesPushByte(out, 13)
+                else if (esc == 116) bytesPushByte(out, 9)
+                else if (esc == 117) {
+                    if (@pos + 4 > n) {
+                        errMsg <- Some("truncated \\u escape");
+                        break
+                    };
+                    let d0 = hexDigitVal(strByteAt(raw, @pos));
+                    let d1 = hexDigitVal(strByteAt(raw, @pos + 1));
+                    let d2 = hexDigitVal(strByteAt(raw, @pos + 2));
+                    let d3 = hexDigitVal(strByteAt(raw, @pos + 3));
+                    if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) {
+                        errMsg <- Some("invalid \\u hex escape");
+                        break
+                    };
+                    pos <- @pos + 4;
+                    let cp = (d0 << 12) | (d1 << 8) | (d2 << 4) | d3;
+                    if (cp < 128) {
+                        bytesPushByte(out, cp)
+                    } else if (cp < 2048) {
+                        bytesPushByte(out, 192 | (cp >>> 6));
+                        bytesPushByte(out, 128 | (cp & 63))
+                    } else {
+                        bytesPushByte(out, 224 | (cp >>> 12));
+                        bytesPushByte(out, 128 | ((cp >>> 6) & 63));
+                        bytesPushByte(out, 128 | (cp & 63))
+                    }
+                } else {
+                    errMsg <- Some("invalid escape character");
+                    break
+                }
+            } else {
+                bytesPushByte(out, b)
+            }
+        };
+        match @errMsg {
+            Some(m) -> Err(m),
+            None -> if (@closed) Ok(bytesToString(out)) else Err("unterminated string"),
+        }
+    }
+}
+
+def parseJsonNumber(raw: String, pos: Cell Int): Result Value String = {
+    let start = @pos;
+    let n = strLen(raw);
+    let isFloat = cell false;
+    if (@pos < n && strByteAt(raw, @pos) == 45) pos <- @pos + 1;
+    while (@pos < n) {
+        let b = strByteAt(raw, @pos);
+        if (b >= 48 && b <= 57) {
+            pos <- @pos + 1
+        } else if (b == 46 || b == 101 || b == 69 || b == 43 || b == 45) {
+            isFloat <- true;
+            pos <- @pos + 1
+        } else {
+            break
+        }
+    };
+    let slice = strSlice(raw, start, @pos);
+    if (@isFloat) {
+        match parseFloat(slice) {
+            Ok(f) -> Ok(VFloat(f)),
+            Err(e) -> Err("invalid float '" + slice + "': " + e),
+        }
+    } else {
+        match parseInt(slice) {
+            Ok(i) -> Ok(VInt(i)),
+            Err(e) -> Err("invalid int '" + slice + "': " + e),
+        }
+    }
+}
+
+def parseJsonValueRec(raw: String, pos: Cell Int, depth: Int): Result Value String = {
+    if (depth > 64) {
+        Err("json nesting depth exceeded")
+    } else {
+        skipJsonWs(raw, pos);
+        let n = strLen(raw);
+        if (@pos >= n) {
+            Err("unexpected end of json")
+        } else {
+            let b = strByteAt(raw, @pos);
+            if (b == 34) {
+                match parseJsonString(raw, pos) {
+                    Ok(s) -> Ok(VStr(s)),
+                    Err(e) -> Err(e),
+                }
+            } else if (b == 123) {
+                pos <- @pos + 1;
+                skipJsonWs(raw, pos);
+                let fields: Cell (List (String, Value)) = cell Nil;
+                if (@pos < n && strByteAt(raw, @pos) == 125) {
+                    pos <- @pos + 1;
+                    Ok(VObj(Nil))
+                } else {
+                    let err: Cell (Option String) = cell None;
+                    while (true) {
+                        skipJsonWs(raw, pos);
+                        match parseJsonString(raw, pos) {
+                            Err(e) -> { err <- Some(e); break },
+                            Ok(k) -> {
+                                skipJsonWs(raw, pos);
+                                if (@pos >= n || strByteAt(raw, @pos) != 58) {
+                                    err <- Some("expected ':' in object");
+                                    break
+                                };
+                                pos <- @pos + 1;
+                                match parseJsonValueRec(raw, pos, depth + 1) {
+                                    Err(e) -> { err <- Some(e); break },
+                                    Ok(v) -> {
+                                        fields <- Cons((k, v), @fields);
+                                        skipJsonWs(raw, pos);
+                                        if (@pos < n && strByteAt(raw, @pos) == 44) {
+                                            pos <- @pos + 1
+                                        } else if (@pos < n && strByteAt(raw, @pos) == 125) {
+                                            pos <- @pos + 1;
+                                            break
+                                        } else {
+                                            err <- Some("expected ',' or '}' in object");
+                                            break
+                                        }
+                                    },
+                                }
+                            },
+                        }
+                    };
+                    match @err {
+                        Some(e) -> Err(e),
+                        None -> Ok(VObj(listRev(@fields))),
+                    }
+                }
+            } else if (b == 91) {
+                pos <- @pos + 1;
+                skipJsonWs(raw, pos);
+                let elems: Cell (List Value) = cell Nil;
+                if (@pos < n && strByteAt(raw, @pos) == 93) {
+                    pos <- @pos + 1;
+                    Ok(VArr(Nil))
+                } else {
+                    let err: Cell (Option String) = cell None;
+                    while (true) {
+                        match parseJsonValueRec(raw, pos, depth + 1) {
+                            Err(e) -> { err <- Some(e); break },
+                            Ok(v) -> {
+                                elems <- Cons(v, @elems);
+                                skipJsonWs(raw, pos);
+                                if (@pos < n && strByteAt(raw, @pos) == 44) {
+                                    pos <- @pos + 1
+                                } else if (@pos < n && strByteAt(raw, @pos) == 93) {
+                                    pos <- @pos + 1;
+                                    break
+                                } else {
+                                    err <- Some("expected ',' or ']' in array");
+                                    break
+                                }
+                            },
+                        }
+                    };
+                    match @err {
+                        Some(e) -> Err(e),
+                        None -> Ok(VArr(listRev(@elems))),
+                    }
+                }
+            } else if (b == 116 && @pos + 4 <= n && strSlice(raw, @pos, @pos + 4) == "true") {
+                pos <- @pos + 4;
+                Ok(VBool(true))
+            } else if (b == 102 && @pos + 5 <= n && strSlice(raw, @pos, @pos + 5) == "false") {
+                pos <- @pos + 5;
+                Ok(VBool(false))
+            } else if (b == 110 && @pos + 4 <= n && strSlice(raw, @pos, @pos + 4) == "null") {
+                pos <- @pos + 4;
+                Ok(VNull)
+            } else if (b == 45 || (b >= 48 && b <= 57)) {
+                parseJsonNumber(raw, pos)
+            } else {
+                Err("unexpected token at byte " + intToStr(@pos))
+            }
+        }
+    }
+}
+
+/// Parse an RFC 8259 JSON string into `std.codec.Value`.
+pub def parseJson(raw: String): Result Value String = {
+    let pos = cell 0;
+    match parseJsonValueRec(raw, pos, 0) {
+        Err(e) -> Err(e),
+        Ok(v) -> {
+            skipJsonWs(raw, pos);
+            if (@pos == strLen(raw)) Ok(v) else Err("trailing tokens at byte " + intToStr(@pos))
+        },
+    }
+}
+
+// ============================================================================
+// Structured JSON Encoders / Decoders for Argus Payloads
+// ============================================================================
+
+def vec3ToValue(v: Vec3): Value =
+    VArr([VFloat(v.x), VFloat(v.y), VFloat(v.z)])
+
+def quatToValue(q: Quat): Value =
+    VArr([VFloat(q.x), VFloat(q.y), VFloat(q.z), VFloat(q.w)])
+
+pub def entityIdToValue(id: EntityId): Value =
+    VObj(["slot" := id.slot, "gen" := id.gen])
+
+pub def digestToValue(d: WorldDigest): Value =
+    VObj([
+        "tick" := d.tick,
+        "rng" := d.rngHash,
+        "entities" := d.entitiesHash,
+        "spatial" := d.spatialHash,
+        "combined" := d.combinedHash,
+    ])
+
+pub def entityInfoToValue(e: EntityInfo): Value =
+    VObj([
+        "id" := entityIdToValue(e.id),
+        "tag" := e.tag,
+        "layer" := e.layer,
+        "pos" := vec3ToValue(e.transform.pos),
+        "rot" := quatToValue(e.transform.rot),
+        "scale" := vec3ToValue(e.transform.scale),
+        "vel" := vec3ToValue(e.vel),
+        "hp" := e.hp,
+        "flags" := e.flags,
+        "solid" := e.solid,
+        "active" := e.active,
+        "collider" := e.colliderKind,
+    ])
+
+def consumerToValue(c: InputConsumer): Value = match c {
+    ConsumerNone -> VObj(["kind" := "none"]),
+    ConsumerModal(n) -> VObj(["kind" := "modal", "name" := n]),
+    ConsumerMenu(n) -> VObj(["kind" := "menu", "name" := n]),
+    ConsumerGameplay(id) -> VObj(["kind" := "gameplay", "entity" := entityIdToValue(id)]),
+    ConsumerSystem(n) -> VObj(["kind" := "system", "name" := n]),
+}
+
+pub def inputTraceToValue(tr: InputTraceEntry): Value =
+    VObj([
+        "tick" := tr.tick,
+        "key" := tr.actionKey,
+        "pressed" := tr.pressed,
+        "consumed" := tr.consumed,
+        "consumer" := consumerToValue(tr.consumer),
+        "reason" := tr.reason,
+    ])
+
+pub def feelReportToValue(f: FeelReport): Value =
+    VObj([
+        "tick" := f.tick,
+        "healthy" := f.healthy,
+        "nonfinite_scrubbed" := f.nonfiniteScrubbed,
+        "unrouted_inputs" := f.unroutedInputs,
+        "ui_intercepted_inputs" := f.uiInterceptedInputs,
+        "clips" := VArr(listMap(f.clipAnomalies, (c) -> VObj([
+            "a" := entityIdToValue(c.entityA),
+            "b" := entityIdToValue(c.entityB),
+            "tag_a" := c.tagA,
+            "tag_b" := c.tagB,
+            "depth" := c.depth,
+            "point" := vec3ToValue(c.point),
+        ]))),
+        "oob" := VArr(listMap(f.oobAnomalies, (o) -> VObj([
+            "entity" := entityIdToValue(o.entityId),
+            "tag" := o.tag,
+            "pos" := vec3ToValue(o.pos),
+        ]))),
+    ])
+
+pub def stepReportToValue(r: StepReport): Value =
+    VObj([
+        "start_tick" := r.startTick,
+        "end_tick" := r.endTick,
+        "steps" := r.stepsExecuted,
+        "alive" := r.aliveCount,
+        "digest" := digestToValue(r.digest),
+        "input_trace" := VArr(listMap(r.inputTraceDelta, inputTraceToValue)),
+        "feel" := feelReportToValue(r.feel),
+    ])
+
+pub def replayDivergenceToValue(d: ReplayDivergence): Value =
+    VObj([
+        "tick" := d.tick,
+        "entity" := match d.entityId { Some(id) -> entityIdToValue(id), None -> VNull },
+        "field" := d.field,
+        "expected" := d.expected,
+        "actual" := d.actual,
+    ])
+
+def objField(v: Value, key: String): Option Value = match v {
+    VObj(fields) -> {
+        let cur = cell fields;
+        let out: Cell (Option Value) = cell None;
+        while (true) {
+            match @cur {
+                Nil -> break,
+                Cons((k, val), rest) -> {
+                    if (k == key) { out <- Some(val); break };
+                    cur <- rest
+                },
+            }
+        };
+        @out
+    },
+    _ -> None,
+}
+
+def valAsInt(v: Option Value, fallback: Int): Int = match v {
+    Some(VInt(n)) -> n,
+    _ -> fallback,
+}
+
+def valAsFloat(v: Option Value, fallback: Float): Float = match v {
+    Some(VFloat(f)) -> f,
+    Some(VInt(n)) -> intToFloat(n),
+    _ -> fallback,
+}
+
+def valAsBool(v: Option Value, fallback: Bool): Bool = match v {
+    Some(VBool(b)) -> b,
+    _ -> fallback,
+}
+
+def valAsStr(v: Option Value, fallback: String): String = match v {
+    Some(VStr(s)) -> s,
+    _ -> fallback,
+}
+
+def decodeInputAction(v: Value): InputAction = InputAction {
+    key: valAsStr(objField(v, "key"), ""),
+    pressed: valAsBool(objField(v, "pressed"), true),
+    value: valAsFloat(objField(v, "value"), 1.0),
+    dx: valAsFloat(objField(v, "dx"), 0.0),
+    dy: valAsFloat(objField(v, "dy"), 0.0),
+    isSystem: valAsBool(objField(v, "system"), false),
+}
+
+pub def decodeInputFrames(v: Value): List InputFrame = match v {
+    VArr(xs) -> listMap(xs, (fv) -> {
+        let acts = match objField(fv, "actions") {
+            Some(VArr(ax)) -> listMap(ax, decodeInputAction),
+            _ -> Nil,
+        };
+        InputFrame { tick: valAsInt(objField(fv, "tick"), -1), actions: acts }
+    }),
+    _ -> Nil,
+}
+
+// ============================================================================
+// Compact Low-Token MCP Toolset Definitions (`sim` / `inspect` / `critic`)
+// ============================================================================
+
+/// Frozen Argus MCP tool catalog partitioned into 3 low-token toolsets (`< 2k` tokens total).
+pub def argusMcpTools(): List McpTool = [
+    McpTool {
+        toolset: "sim",
+        name: "sim.step",
+        desc: "Advance world N 60Hz ticks with input frames; return digest, trace delta, feel.",
+        params: [
+            McpParam { name: "ticks", kind: "integer", required: true, desc: "Number of 60Hz ticks" },
+            McpParam { name: "inputs", kind: "array", required: false, desc: "InputFrame list" },
+        ],
+    },
+    McpTool {
+        toolset: "sim",
+        name: "sim.batch_run",
+        desc: "Run K isolated headless worlds in parallel and verify digest determinism.",
+        params: [
+            McpParam { name: "concurrency", kind: "integer", required: true, desc: "Parallel instances (e.g. 16)" },
+            McpParam { name: "seed", kind: "integer", required: true, desc: "Deterministic PRNG seed" },
+            McpParam { name: "ticks", kind: "integer", required: true, desc: "Ticks per instance" },
+        ],
+    },
+    McpTool {
+        toolset: "inspect",
+        name: "inspect.entities",
+        desc: "Return canonical sorted entity snapshots (2D/2.5D/3D transform, vel, collider, hp).",
+        params: [],
+    },
+    McpTool {
+        toolset: "inspect",
+        name: "inspect.input_trace",
+        desc: "Return who-ate-input routing trace (modal/menu/gameplay/system/unrouted).",
+        params: [],
+    },
+    McpTool {
+        toolset: "inspect",
+        name: "inspect.digest",
+        desc: "Return canonical SHA-256 WorldDigest (rng, entities, spatial, combined).",
+        params: [],
+    },
+    McpTool {
+        toolset: "critic",
+        name: "critic.feel",
+        desc: "Run blind feel probe: solid clip anomalies, OOB entities, NaN scrubs, input drops.",
+        params: [],
+    },
+    McpTool {
+        toolset: "critic",
+        name: "critic.diff_replays",
+        desc: "Pinpoint first replay divergence (tick, entityId, field, expected, actual).",
+        params: [
+            McpParam { name: "expected", kind: "object", required: true, desc: "Baseline ReplayLog" },
+            McpParam { name: "actual", kind: "object", required: true, desc: "Candidate ReplayLog" },
+        ],
+    },
+]
+
+pub def argusMcpToolsetTools(toolset: String): List McpTool = {
+    let cur = cell argusMcpTools();
+    let out: Cell (List McpTool) = cell Nil;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(t, rest) -> {
+                if (t.toolset == toolset) out <- Cons(t, @out);
+                cur <- rest
+            },
+        }
+    };
+    listRev(@out)
+}
+
+def mcpToolToSchemaValue(t: McpTool): Value = {
+    let props = listMap(t.params, (p) ->
+        (p.name, VObj(["type" := p.kind, "description" := p.desc]))
+    );
+    let reqs: Cell (List Value) = cell Nil;
+    let cur = cell t.params;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(p, rest) -> {
+                if (p.required) reqs <- Cons(VStr(p.name), @reqs);
+                cur <- rest
+            },
+        }
+    };
+    VObj([
+        "name" := t.name,
+        "toolset" := t.toolset,
+        "description" := t.desc,
+        "inputSchema" := VObj([
+            "type" := "object",
+            "properties" := VObj(props),
+            "required" := VArr(listRev(@reqs)),
+        ]),
+    ])
+}
+
+pub def argusMcpSchemaValue(): Value =
+    VObj(["tools" := VArr(listMap(argusMcpTools(), mcpToolToSchemaValue))])
+
+pub def argusMcpSchemaJson(): String =
+    valueToJson(argusMcpSchemaValue())
+
+/// Estimated token count of the full Argus MCP tool schema (guaranteed < 2000 tokens).
+pub def argusMcpTokenEstimate(): Int = {
+    let s = argusMcpSchemaJson();
+    let len = strLen(s);
+    if (len >= 0 && len <= 100000000) estimateTokensFromChars(len) else 0
+}
+
+/// Dispatch an Argus MCP tool call directly against `w` using pure-Sidra JSON I/O.
+pub def argusDispatchMcpTool(w: World, toolName: String, argsJson: String): Result String String =
+    match parseJson(argsJson) {
+        Err(e) -> Err("invalid args json: " + e),
+        Ok(args) -> {
+            if (toolName == "sim.step") {
+                let n = valAsInt(objField(args, "ticks"), 1);
+                let frames = match objField(args, "inputs") {
+                    Some(iv) -> decodeInputFrames(iv),
+                    None -> Nil,
+                };
+                let rep = argusStep(w, n, frames);
+                Ok(valueToJson(stepReportToValue(rep)))
+            } else if (toolName == "inspect.entities") {
+                let ents = argusGetEntities(w);
+                Ok(valueToJson(VArr(listMap(ents, entityInfoToValue))))
+            } else if (toolName == "inspect.input_trace") {
+                let tr = argusGetInputTrace(w);
+                Ok(valueToJson(VArr(listMap(tr, inputTraceToValue))))
+            } else if (toolName == "inspect.digest") {
+                Ok(valueToJson(digestToValue(worldDigest(w))))
+            } else if (toolName == "critic.feel") {
+                Ok(valueToJson(feelReportToValue(argusGetFeelReport(w))))
+            } else {
+                Err("unknown argus tool: " + toolName)
+            }
+        },
+    }
+
+// ============================================================================
+// Source-Driven `llms.txt` Generator
+// ============================================================================
+
+def stripDeclBody(line: String): String = {
+    let n = strLen(line);
+    let i = cell 0;
+    let cut = cell n;
+    while (@i < n) {
+        let b = strByteAt(line, @i);
+        if (b == 61 || b == 123) { // '=' or '{'
+            cut <- @i;
+            break
+        };
+        i <- @i + 1
+    };
+    strTrim(strSlice(line, 0, @cut))
+}
+
+def isPubDeclLine(trimmed: String): Bool =
+    strStartsWith(trimmed, "pub def ")
+        || strStartsWith(trimmed, "pub verified def ")
+        || strStartsWith(trimmed, "pub data ")
+        || strStartsWith(trimmed, "pub opaque data ")
+        || strStartsWith(trimmed, "pub concept ")
+
+def appendModuleLlmsSection(buf: Bytes, modName: String, source: String): Void = {
+    bytesPushLine(buf, "## Module `" + modName + "`");
+    let lines = strSplitChar(source, '\n');
+    let pendingDoc: Cell (Option String) = cell None;
+    let cur = cell lines;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(rawLine, rest) -> {
+                cur <- rest;
+                let line = strTrim(rawLine);
+                if (strStartsWith(line, "///")) {
+                    let docText = strTrim(strSlice(line, 3, strLen(line)));
+                    match @pendingDoc {
+                        None -> pendingDoc <- Some(docText),
+                        Some(prev) -> pendingDoc <- Some(prev + " " + docText),
+                    }
+                } else if (isPubDeclLine(line)) {
+                    let sig = stripDeclBody(line);
+                    match @pendingDoc {
+                        Some(doc) -> bytesPushLine(buf, "- `" + sig + "` — " + doc),
+                        None -> bytesPushLine(buf, "- `" + sig + "`"),
+                    };
+                    pendingDoc <- None
+                } else if (strLen(line) == 0 || !strStartsWith(line, "requires") && !strStartsWith(line, "ensures")) {
+                    pendingDoc <- None
+                }
+            },
+        }
+    };
+    bytesPushLine(buf, "")
+}
+
+/// Generate an AI-ready `llms.txt` index directly from Sidra source modules + Argus MCP catalog.
+pub def generateLlmsTxt(
+    title: String,
+    overview: String,
+    sourceModules: List (String, String)
+): String = {
+    let buf = bytesNew();
+    bytesPushLine(buf, "# " + title);
+    bytesPushLine(buf, "");
+    bytesPushLine(buf, "> " + overview);
+    bytesPushLine(buf, "");
+    bytesPushLine(buf, "## Argus MCP Toolsets (schema ~" + intToStr(argusMcpTokenEstimate()) + " tokens)");
+    let tools = cell argusMcpTools();
+    while (true) {
+        match @tools {
+            Nil -> break,
+            Cons(t, rest) -> {
+                bytesPushLine(buf, "- `" + t.name + "` [" + t.toolset + "]: " + t.desc);
+                tools <- rest
+            },
+        }
+    };
+    bytesPushLine(buf, "");
+    let mods = cell sourceModules;
+    while (true) {
+        match @mods {
+            Nil -> break,
+            Cons((modName, src), rest) -> {
+                appendModuleLlmsSection(buf, modName, src);
+                mods <- rest
+            },
+        }
+    };
+    bytesToString(buf)
+}

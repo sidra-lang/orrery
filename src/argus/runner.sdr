@@ -1,0 +1,149 @@
+// Argus Headless Parallel Multi-Instance Runner (`orrery.argus.runner`).
+// Layer 2 (argus): spawns 16+ completely isolated `World` instances in parallel
+// via `std.conc.parRange` with zero shared mutable global state.
+
+use std.option.{Option, Some, None}
+use std.list.{listLen}
+use std.conc.parRange
+use orrery.sim.world.{World, InputFrame, worldNonfiniteScrubbed}
+use orrery.argus.introspect.{argusStep}
+
+/// Immutable `Send`-safe summary returned by each isolated headless worker instance.
+pub data RunSummary {
+    instanceId: Int,
+    seed: Int,
+    finalTick: Int,
+    combinedHash: String,
+    rngHash: String,
+    entitiesHash: String,
+    spatialHash: String,
+    aliveCount: Int,
+    nonfiniteScrubbed: Int,
+    clipCount: Int,
+    oobCount: Int,
+    unroutedInputs: Int,
+    healthy: Bool,
+} : Eq
+
+/// Aggregated determinism report across `concurrency` parallel headless worlds.
+pub data BatchDeterminismReport {
+    concurrency: Int,
+    seed: Int,
+    ticks: Int,
+    allIdentical: Bool,
+    referenceHash: String,
+    mismatchInstance: Option Int,
+    mismatchHash: Option String,
+    summaries: List RunSummary,
+} : Eq
+
+/// Verified worker-count clamp ensuring at least 1 isolated instance is scheduled.
+pub verified def clampConcurrency(requested: Int, maxWorkers: Int): Int
+    requires maxWorkers >= 1 && maxWorkers <= 1024
+    ensures r -> r >= 1 && r <= maxWorkers
+= if (requested < 1) 1 else if (requested > maxWorkers) maxWorkers else requested
+
+/// Run `concurrency` completely isolated `World` instances in parallel on CPU worker threads.
+/// Each worker constructs its own `World` inside the closure so zero mutable state is shared.
+pub def runParallelInstances(
+    concurrency: Int,
+    seed: Int,
+    ticks: Int,
+    inputs: List InputFrame,
+    setup: (Int, Int) ->[Send] World
+): List RunSummary = {
+    let n = clampConcurrency(concurrency, 256);
+    parRange(0, n, (instId) -> {
+        let w = setup(instId, seed);
+        let rep = argusStep(w, ticks, inputs);
+        RunSummary {
+            instanceId: instId,
+            seed: seed,
+            finalTick: rep.endTick,
+            combinedHash: rep.digest.combinedHash,
+            rngHash: rep.digest.rngHash,
+            entitiesHash: rep.digest.entitiesHash,
+            spatialHash: rep.digest.spatialHash,
+            aliveCount: rep.aliveCount,
+            nonfiniteScrubbed: worldNonfiniteScrubbed(w),
+            clipCount: listLen(rep.feel.clipAnomalies),
+            oobCount: listLen(rep.feel.oobAnomalies),
+            unroutedInputs: rep.feel.unroutedInputs,
+            healthy: rep.feel.healthy,
+        }
+    })
+}
+
+/// Run `concurrency` (e.g. 16+) parallel isolated worlds with the exact same `seed` and `inputs`,
+/// verifying bit-for-bit `WorldDigest` equality across all instances.
+pub def verifyDeterminismParallel(
+    concurrency: Int,
+    seed: Int,
+    ticks: Int,
+    inputs: List InputFrame,
+    setup: (Int, Int) ->[Send] World
+): BatchDeterminismReport = {
+    let summaries = runParallelInstances(concurrency, seed, ticks, inputs, setup);
+    let refHash = match summaries {
+        Cons(first, _) -> first.combinedHash,
+        Nil -> "",
+    };
+    let allOk = cell true;
+    let misId: Cell (Option Int) = cell None;
+    let misHash: Cell (Option String) = cell None;
+    let cur = cell summaries;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(s, rest) -> {
+                if (s.combinedHash != refHash && @allOk) {
+                    allOk <- false;
+                    misId <- Some(s.instanceId);
+                    misHash <- Some(s.combinedHash)
+                };
+                cur <- rest
+            },
+        }
+    };
+    BatchDeterminismReport {
+        concurrency: listLen(summaries),
+        seed: seed,
+        ticks: ticks,
+        allIdentical: @allOk,
+        referenceHash: refHash,
+        mismatchInstance: @misId,
+        mismatchHash: @misHash,
+        summaries: summaries,
+    }
+}
+
+/// Run an isolated headless simulation in parallel across distinct seeds (e.g. Monte Carlo / balance sweeps).
+pub def runParallelSeeds(
+    baseSeed: Int,
+    count: Int,
+    ticks: Int,
+    inputs: List InputFrame,
+    setup: (Int, Int) ->[Send] World
+): List RunSummary = {
+    let n = clampConcurrency(count, 256);
+    parRange(0, n, (instId) -> {
+        let seed = baseSeed + instId;
+        let w = setup(instId, seed);
+        let rep = argusStep(w, ticks, inputs);
+        RunSummary {
+            instanceId: instId,
+            seed: seed,
+            finalTick: rep.endTick,
+            combinedHash: rep.digest.combinedHash,
+            rngHash: rep.digest.rngHash,
+            entitiesHash: rep.digest.entitiesHash,
+            spatialHash: rep.digest.spatialHash,
+            aliveCount: rep.aliveCount,
+            nonfiniteScrubbed: worldNonfiniteScrubbed(w),
+            clipCount: listLen(rep.feel.clipAnomalies),
+            oobCount: listLen(rep.feel.oobAnomalies),
+            unroutedInputs: rep.feel.unroutedInputs,
+            healthy: rep.feel.healthy,
+        }
+    })
+}

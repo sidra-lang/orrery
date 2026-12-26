@@ -1,0 +1,10 @@
+name = "orrery"
+version = "0.1.0"
+src_dir = "src"
+tests = ["tests/spec.sdr"]
+
+[lints]
+effect-l3 = "deny"
+effect-accidental-l3 = "deny"
+style = "deny"
+deprecated = "deny"

@@ -1,0 +1,1294 @@
+// Unified 2D/3D Deterministic World Simulation Core (`orrery.sim.world`).
+// Layer 1 (sim): Generational EntityId, exact 60 Hz fixed-step accumulator,
+// InputFrame & who-ate-input trace, canonical WorldDigest, and pinpoint replayDiff.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt, vecSet, vecClear, vecToList}
+use std.sha256.{Sha256, sha256New, sha256Update, sha256UpdateByte, sha256FinishHex}
+use std.str.{intToStr, floatToStr}
+use std.math.isFinite
+use orrery.sim.math.{
+    Vec2, Vec3, Quat, Transform,
+    vec2, vec3, vec3Zero, vec3One, quatIdentity,
+    transform2d, transform25d, transform3d, transformIdentity,
+    scrubFloat, scrubCountFloat, scrubVec3, scrubTransform,
+    floatCanonicalBits, canonicalZero
+}
+use orrery.sim.rng.{RngState, rngFromSeed, rngNextInt, rngNextFloat01, rngRangeInt}
+use orrery.sim.spatial.{
+    Aabb2, Circle, Aabb3, Sphere, Capsule, Ray2, Ray3,
+    Collider, ColAabb2, ColCircle, ColAabb3, ColSphere, ColCapsule,
+    OverlapHit, RayHit, SpatialHit,
+    aabb2, aabb3, aabb3ContainsPoint, colliderBounds2, colliderBounds3,
+    colliderTranslate, overlapColliders, raycastCollider,
+    Grid2, grid2New, grid2Insert, grid2QueryAabb, grid2Raycast,
+    Bvh3, Bvh3Item, bvh3Build, bvh3QueryAabb, bvh3Raycast
+}
+
+// ============================================================================
+// Constants (Exact 60 Hz Fixed Timestep)
+// ============================================================================
+
+pub def TICK_RATE_HZ: Int = 60
+pub def UNITS_PER_SECOND: Int = 60000
+pub def FIXED_STEP_UNITS: Int = 1000
+pub def FIXED_DT: Float = 1.0 / 60.0
+pub def DEFAULT_MAX_SUBSTEPS: Int = 8
+
+// Input routing outcome codes (verified kernel outputs).
+pub def ROUTE_NONE: Int = 0
+pub def ROUTE_SYSTEM: Int = 1
+pub def ROUTE_MODAL: Int = 2
+pub def ROUTE_MENU: Int = 3
+pub def ROUTE_GAMEPLAY: Int = 4
+
+// ============================================================================
+// Generational EntityId & Verified Slot Kernels
+// ============================================================================
+
+/// Generational handle: `slot` indexes the table, `gen >= 1` invalidates stale handles.
+pub data EntityId {
+    slot: Int,
+    gen: Int,
+} : Eq, Ord
+
+pub data SlotMeta {
+    gen: Int,
+    alive: Bool,
+} : Eq
+
+pub data SlotFreeResult {
+    meta: SlotMeta,
+    freed: Bool,
+} : Eq
+
+pub verified def entityId(slot: Int, gen: Int): EntityId = EntityId { slot: slot, gen: gen }
+
+/// Bijective 60-bit packing of `(slot, gen)` into a single non-negative 64-bit `Int`.
+pub verified def entityIdPack(slot: Int, gen: Int): Int
+    requires slot >= 0 && slot < 1073741824
+    requires gen >= 1 && gen < 1073741824
+    ensures r -> r > 0 && ((r & 1073741823) == slot) && ((r >>> 30) == gen)
+= (gen << 30) | slot
+
+/// Inverse unpacking of `entityIdPack`.
+pub verified def entityIdUnpack(packed: Int): EntityId
+    requires packed > 0 && (packed >>> 30) >= 1 && (packed >>> 30) < 1073741824
+    ensures id -> id.slot >= 0 && id.slot < 1073741824 && id.gen >= 1 && id.gen < 1073741824
+        && entityIdPack(id.slot, id.gen) == packed
+= EntityId { slot: packed & 1073741823, gen: packed >>> 30 }
+
+/// Pure generational slot liveness check (Single Source of Truth).
+pub verified def slotIsAliveMeta(meta: SlotMeta, gen: Int): Bool
+    ensures r -> r <==> (meta.alive && meta.gen == gen)
+= meta.alive && meta.gen == gen
+
+/// Pure generational slot allocation / reuse transition (monotonically advances `gen`).
+pub verified def slotAllocMeta(meta: SlotMeta): SlotMeta
+    requires !meta.alive && meta.gen >= 0 && meta.gen < 1073741823
+    ensures r -> r.alive && r.gen == meta.gen + 1 && r.gen >= 1 && r.gen > meta.gen
+= SlotMeta { gen: meta.gen + 1, alive: true }
+
+/// Pure generational slot free transition (idempotent on stale handles or double-free).
+pub verified def slotFreeMeta(meta: SlotMeta, gen: Int): SlotFreeResult
+    requires meta.gen >= 0 && meta.gen < 1073741823
+    ensures r -> (r.freed <==> (meta.alive && meta.gen == gen))
+        && (r.freed ==> !r.meta.alive)
+        && (!r.freed ==> r.meta == meta)
+        && r.meta.gen == meta.gen
+= if (meta.alive && meta.gen == gen) {
+    SlotFreeResult { meta: SlotMeta { gen: meta.gen, alive: false }, freed: true }
+  } else {
+    SlotFreeResult { meta: meta, freed: false }
+  }
+
+// ============================================================================
+// Verified 60 Hz Fixed-Timestep Accumulator Kernel
+// ============================================================================
+
+pub data AccumStepResult {
+    steps: Int,
+    nextAccum: Int,
+    clamped: Bool,
+} : Eq
+
+/// Exact integer fixed-step accumulator transition with spiral-of-death cap.
+/// Proves bounded sub-steps, normalized remainder `[0, stepUnits)`, and exact
+/// unit conservation (`accumUnits + deltaUnits == steps * stepUnits + nextAccum`)
+/// whenever unclamped.
+pub verified def accumAdvance(
+    accumUnits: Int,
+    deltaUnits: Int,
+    stepUnits: Int,
+    maxSteps: Int
+): AccumStepResult
+    requires accumUnits >= 0 && accumUnits < stepUnits
+    requires deltaUnits >= 0 && deltaUnits <= 1000000000
+    requires stepUnits > 0 && stepUnits <= 1000000
+    requires maxSteps >= 1 && maxSteps <= 64
+    ensures r -> r.steps >= 0 && r.steps <= maxSteps
+        && r.nextAccum >= 0 && r.nextAccum < stepUnits
+        && (!r.clamped ==> (accumUnits + deltaUnits == r.steps * stepUnits + r.nextAccum))
+        && (r.clamped ==> r.steps == maxSteps)
+= {
+    let total = accumUnits + deltaUnits;
+    let rawSteps = total / stepUnits;
+    if (rawSteps > maxSteps) {
+        AccumStepResult { steps: maxSteps, nextAccum: 0, clamped: true }
+    } else {
+        AccumStepResult { steps: rawSteps, nextAccum: total % stepUnits, clamped: false }
+    }
+}
+
+// ============================================================================
+// Verified Input Routing Priority Kernel (`who-ate-input`)
+// ============================================================================
+
+/// Priority hierarchy: System (1) > Modal (2) > Menu (3) > Gameplay (4) > Unrouted (0).
+pub verified def routeInputKernel(
+    modalOpen: Bool,
+    menuOpen: Bool,
+    gameplayHasTarget: Bool,
+    isSystem: Bool
+): Int
+    ensures r -> r >= 0 && r <= 4
+        && (isSystem ==> r == 1)
+        && ((!isSystem && modalOpen) ==> r == 2)
+        && ((!isSystem && !modalOpen && menuOpen) ==> r == 3)
+        && ((!isSystem && !modalOpen && !menuOpen && gameplayHasTarget) ==> r == 4)
+        && ((!isSystem && !modalOpen && !menuOpen && !gameplayHasTarget) ==> r == 0)
+= if (isSystem) {
+    1
+  } else if (modalOpen) {
+    2
+  } else if (menuOpen) {
+    3
+  } else if (gameplayHasTarget) {
+    4
+  } else {
+    0
+  }
+
+// ============================================================================
+// Verified First-Divergence Scanner for `replayDiff`
+// ============================================================================
+
+/// Find the smallest index `k` where `a` and `b` diverge (either element mismatch or length end).
+/// Proves `None` iff equal length (and all elements matched), and `Some(k)` strictly bounds `k`
+/// to the first differing position or shorter length.
+pub verified def firstDivergentIdx(a: Vec Int, b: Vec Int): Option Int
+    ensures r -> match r {
+        None -> vecLen(a) == vecLen(b),
+        Some(k) -> k >= 0 && k <= vecLen(a) && k <= vecLen(b)
+            && ((k == vecLen(a) || k == vecLen(b)) || vecAt(a, k) != vecAt(b, k)),
+    }
+= {
+    let la = vecLen(a);
+    let lb = vecLen(b);
+    let lim = if (la <= lb) la else lb;
+    let i = cell 0;
+    let found = cell -1;
+    while (@i < lim && @found < 0)
+        invariant @i >= 0 && @i <= lim
+        invariant @found == -1 || (@found >= 0 && @found < lim && vecAt(a, @found) != vecAt(b, @found))
+        decreases lim - @i
+    {
+        if (vecAt(a, @i) != vecAt(b, @i)) {
+            found <- @i
+        };
+        i <- @i + 1
+    };
+    if (@found >= 0) {
+        Some(@found)
+    } else if (la != lb) {
+        Some(lim)
+    } else {
+        None
+    }
+}
+
+// ============================================================================
+// World Entities, Input Frames, Digests & Replays
+// ============================================================================
+
+pub data InputAction {
+    key: String,
+    pressed: Bool,
+    value: Float,
+    dx: Float,
+    dy: Float,
+    isSystem: Bool,
+} : Eq
+
+pub data InputFrame {
+    tick: Int,
+    actions: List InputAction,
+} : Eq
+
+pub data InputConsumer {
+    ConsumerNone,
+    ConsumerModal(String),
+    ConsumerMenu(String),
+    ConsumerGameplay(EntityId),
+    ConsumerSystem(String),
+} : Eq
+
+pub data InputTraceEntry {
+    tick: Int,
+    actionKey: String,
+    pressed: Bool,
+    consumer: InputConsumer,
+    consumed: Bool,
+    reason: String,
+} : Eq
+
+pub data WorldBounds {
+    enabled: Bool,
+    box: Aabb3,
+} : Eq
+
+pub data Entity {
+    id: EntityId,
+    tag: String,
+    layer: Int,
+    transform: Transform,
+    vel: Vec3,
+    localCollider: Option Collider,
+    solid: Bool,
+    hp: Float,
+    flags: Int,
+    active: Bool,
+} : Eq
+
+pub data WorldDigest {
+    tick: Int,
+    rngHash: String,
+    entitiesHash: String,
+    spatialHash: String,
+    combinedHash: String,
+} : Eq
+
+pub data EntitySnapshot {
+    id: EntityId,
+    tag: String,
+    layer: Int,
+    transform: Transform,
+    vel: Vec3,
+    hp: Float,
+    flags: Int,
+    solid: Bool,
+    active: Bool,
+} : Eq
+
+pub data TickRecord {
+    tick: Int,
+    digest: WorldDigest,
+    digestTag64: Int,
+    rng: RngState,
+    nonfiniteScrubbed: Int,
+    entities: Vec EntitySnapshot,
+} : Eq
+
+pub data ReplayLog {
+    seed: Int,
+    frames: Vec InputFrame,
+    records: Vec TickRecord,
+} : Eq
+
+pub data ReplayDivergence {
+    tick: Int,
+    entityId: Option EntityId,
+    field: String,
+    expected: String,
+    actual: String,
+} : Eq
+
+data SlotCell {
+    meta: SlotMeta,
+    entity: Option Entity,
+}
+
+/// Complete isolated deterministic simulation world.
+/// Owns its PRNG, generational entity pool, 60 Hz accumulator, input trace, and replay log.
+pub opaque data World {
+    seed: Int,
+    tick: Cell Int,
+    accumUnits: Cell Int,
+    maxSubsteps: Int,
+    rng: Cell RngState,
+    slots: Vec SlotCell,
+    freeSlots: Vec Int,
+    aliveCount: Cell Int,
+    playerId: Cell (Option EntityId),
+    playerSpeed: Cell Float,
+    modalName: Cell (Option String),
+    menuName: Cell (Option String),
+    bounds: Cell WorldBounds,
+    resolveCollisions: Cell Bool,
+    nonfiniteScrubbed: Cell Int,
+    inputTrace: Vec InputTraceEntry,
+    recording: Cell Bool,
+    replayFrames: Vec InputFrame,
+    replayRecords: Vec TickRecord,
+}
+
+pub def inputAction(key: String, pressed: Bool): InputAction =
+    InputAction { key: key, pressed: pressed, value: if (pressed) 1.0 else 0.0, dx: 0.0, dy: 0.0, isSystem: false }
+
+pub def inputMove(dx: Float, dy: Float): InputAction =
+    InputAction { key: "move", pressed: true, value: 1.0, dx: dx, dy: dy, isSystem: false }
+
+pub def inputSystem(key: String, pressed: Bool): InputAction =
+    InputAction { key: key, pressed: pressed, value: if (pressed) 1.0 else 0.0, dx: 0.0, dy: 0.0, isSystem: true }
+
+pub def inputFrame(tick: Int, actions: List InputAction): InputFrame =
+    InputFrame { tick: tick, actions: actions }
+
+pub def worldNew(seed: Int): World = World {
+    seed: seed,
+    tick: cell 0,
+    accumUnits: cell 0,
+    maxSubsteps: DEFAULT_MAX_SUBSTEPS,
+    rng: cell rngFromSeed(seed),
+    slots: vecNew(),
+    freeSlots: vecNew(),
+    aliveCount: cell 0,
+    playerId: cell None,
+    playerSpeed: cell 6.0,
+    modalName: cell None,
+    menuName: cell None,
+    bounds: cell WorldBounds { enabled: false, box: aabb3(-1000.0, -1000.0, -1000.0, 1000.0, 1000.0, 1000.0) },
+    resolveCollisions: cell true,
+    nonfiniteScrubbed: cell 0,
+    inputTrace: vecNew(),
+    recording: cell true,
+    replayFrames: vecNew(),
+    replayRecords: vecNew(),
+}
+
+pub def worldSeed(w: World): Int = w.seed
+pub def worldTick(w: World): Int = @(w.tick)
+pub def worldAccumUnits(w: World): Int = @(w.accumUnits)
+pub def worldRng(w: World): RngState = @(w.rng)
+pub def worldAliveCount(w: World): Int = @(w.aliveCount)
+pub def worldNonfiniteScrubbed(w: World): Int = @(w.nonfiniteScrubbed)
+pub def worldBounds(w: World): WorldBounds = @(w.bounds)
+pub def worldPlayerId(w: World): Option EntityId = @(w.playerId)
+pub def worldModal(w: World): Option String = @(w.modalName)
+pub def worldMenu(w: World): Option String = @(w.menuName)
+
+pub def worldSetBounds(w: World, box: Aabb3): Void =
+    w.bounds <- WorldBounds { enabled: true, box: box }
+
+pub def worldSetBounds2d(w: World, box2: Aabb2): Void =
+    w.bounds <- WorldBounds {
+        enabled: true,
+        box: aabb3(box2.minX, box2.minY, -1000.0, box2.maxX, box2.maxY, 1000.0),
+    }
+
+pub def worldSetResolveCollisions(w: World, enabled: Bool): Void =
+    w.resolveCollisions <- enabled
+
+pub def worldSetRecording(w: World, enabled: Bool): Void =
+    w.recording <- enabled
+
+pub def worldSetPlayer(w: World, id: EntityId, speed: Float): Void = {
+    w.playerId <- Some(id);
+    w.playerSpeed <- scrubFloat(speed, 6.0)
+}
+
+pub def worldOpenModal(w: World, name: String): Void = w.modalName <- Some(name)
+pub def worldCloseModal(w: World): Void = w.modalName <- None
+pub def worldOpenMenu(w: World, name: String): Void = w.menuName <- Some(name)
+pub def worldCloseMenu(w: World): Void = w.menuName <- None
+
+pub def worldNextRngInt(w: World): Int = {
+    let out = rngNextInt(@(w.rng));
+    w.rng <- out.rng;
+    out.value
+}
+
+pub def worldNextRngFloat01(w: World): Float = {
+    let out = rngNextFloat01(@(w.rng));
+    w.rng <- out.rng;
+    out.value
+}
+
+pub def worldNextRngRangeInt(w: World, lo: Int, hi: Int): Int = {
+    let out = rngRangeInt(@(w.rng), lo, hi);
+    w.rng <- out.rng;
+    out.value
+}
+
+// ============================================================================
+// Entity Lifecycle (Generational Slot Pool Backed by Verified Kernels)
+// ============================================================================
+
+def allocSlotIndex(w: World): Int =
+    match std.vec.vecPop(w.freeSlots) {
+        Some(idx) -> idx,
+        None -> {
+            let idx = vecLen(w.slots);
+            vecPush(w.slots, SlotCell { meta: SlotMeta { gen: 0, alive: false }, entity: None });
+            idx
+        },
+    }
+
+/// Spawn an entity with full 3D Transform, scrubbing any non-finite input lanes.
+pub def worldSpawnEntity(
+    w: World,
+    tag: String,
+    layer: Int,
+    transform: Transform,
+    vel: Vec3,
+    localCollider: Option Collider,
+    solid: Bool,
+    hp: Float,
+    flags: Int
+): EntityId = {
+    let st = scrubTransform(transform);
+    let sv = scrubVec3(vel, 0.0);
+    let shp = scrubFloat(hp, 0.0);
+    let sc = st.scrubbed + sv.scrubbed + scrubCountFloat(hp);
+    if (sc > 0) {
+        w.nonfiniteScrubbed <- @(w.nonfiniteScrubbed) + sc
+    };
+    let slotIdx = allocSlotIndex(w);
+    let oldCell = vecAt(w.slots, slotIdx);
+    let nextMeta = slotAllocMeta(oldCell.meta);
+    let id = EntityId { slot: slotIdx, gen: nextMeta.gen };
+    let ent = Entity {
+        id: id,
+        tag: tag,
+        layer: layer,
+        transform: st.value,
+        vel: sv.value,
+        localCollider: localCollider,
+        solid: solid,
+        hp: shp,
+        flags: flags,
+        active: true,
+    };
+    vecSet(w.slots, slotIdx, SlotCell { meta: nextMeta, entity: Some(ent) });
+    w.aliveCount <- @(w.aliveCount) + 1;
+    id
+}
+
+/// Convenience 2D entity constructor (`z = 0, rotZ`).
+pub def worldSpawn2d(
+    w: World,
+    tag: String,
+    x: Float,
+    y: Float,
+    rotZ: Float,
+    localCollider: Option Collider,
+    solid: Bool,
+    hp: Float
+): EntityId =
+    worldSpawnEntity(w, tag, 0, transform2d(x, y, rotZ), vec3Zero(), localCollider, solid, hp, 0)
+
+/// Convenience 2.5D entity constructor (`(x, y)` + elevation `z` + layer).
+pub def worldSpawn25d(
+    w: World,
+    tag: String,
+    layer: Int,
+    x: Float,
+    y: Float,
+    z: Float,
+    rotZ: Float,
+    localCollider: Option Collider,
+    solid: Bool,
+    hp: Float
+): EntityId =
+    worldSpawnEntity(w, tag, layer, transform25d(x, y, z, rotZ), vec3Zero(), localCollider, solid, hp, 0)
+
+/// Convenience 3D entity constructor.
+pub def worldSpawn3d(
+    w: World,
+    tag: String,
+    pos: Vec3,
+    rot: Quat,
+    scale: Vec3,
+    localCollider: Option Collider,
+    solid: Bool,
+    hp: Float
+): EntityId =
+    worldSpawnEntity(w, tag, 0, transform3d(pos, rot, scale), vec3Zero(), localCollider, solid, hp, 0)
+
+pub def worldIsAlive(w: World, id: EntityId): Bool =
+    if (id.slot < 0 || id.slot >= vecLen(w.slots)) {
+        false
+    } else {
+        slotIsAliveMeta(vecAt(w.slots, id.slot).meta, id.gen)
+    }
+
+pub def worldDespawn(w: World, id: EntityId): Bool =
+    if (id.slot < 0 || id.slot >= vecLen(w.slots)) {
+        false
+    } else {
+        let cell0 = vecAt(w.slots, id.slot);
+        let res = slotFreeMeta(cell0.meta, id.gen);
+        if (res.freed) {
+            vecSet(w.slots, id.slot, SlotCell { meta: res.meta, entity: None });
+            vecPush(w.freeSlots, id.slot);
+            w.aliveCount <- @(w.aliveCount) - 1;
+            true
+        } else {
+            false
+        }
+    }
+
+pub def worldGetEntity(w: World, id: EntityId): Option Entity =
+    if (id.slot < 0 || id.slot >= vecLen(w.slots)) {
+        None
+    } else {
+        let c = vecAt(w.slots, id.slot);
+        if (slotIsAliveMeta(c.meta, id.gen)) c.entity else None
+    }
+
+/// Replace entity state (scrubbing non-finite fields and incrementing `nonfiniteScrubbed`).
+pub def worldUpdateEntity(w: World, id: EntityId, f: (Entity) -> Entity): Bool =
+    match worldGetEntity(w, id) {
+        Some(e0) -> {
+            let e1 = f(e0);
+            let st = scrubTransform(e1.transform);
+            let sv = scrubVec3(e1.vel, 0.0);
+            let shp = scrubFloat(e1.hp, 0.0);
+            let sc = st.scrubbed + sv.scrubbed + scrubCountFloat(e1.hp);
+            if (sc > 0) {
+                w.nonfiniteScrubbed <- @(w.nonfiniteScrubbed) + sc
+            };
+            let clean = Entity {
+                ..e1,
+                id: id,
+                transform: st.value,
+                vel: sv.value,
+                hp: shp,
+            };
+            let oldCell = vecAt(w.slots, id.slot);
+            vecSet(w.slots, id.slot, SlotCell { meta: oldCell.meta, entity: Some(clean) });
+            true
+        },
+        None -> false,
+    }
+
+pub def worldSetVel(w: World, id: EntityId, vel: Vec3): Bool =
+    worldUpdateEntity(w, id, (e) -> Entity { ..e, vel: vel })
+
+pub def worldSetPos(w: World, id: EntityId, pos: Vec3): Bool =
+    worldUpdateEntity(w, id, (e) -> Entity {
+        ..e,
+        transform: Transform { ..e.transform, pos: pos },
+    })
+
+/// Return all alive entities in strictly canonical ascending `slot` order.
+pub def worldEntitiesSorted(w: World): Vec Entity = {
+    let out: Vec Entity = vecNew();
+    let n = vecLen(w.slots);
+    let i = cell 0;
+    while (@i < n) {
+        let c = vecAt(w.slots, @i);
+        if (c.meta.alive) {
+            match c.entity {
+                Some(e) -> vecPush(out, e),
+                None -> (),
+            }
+        };
+        i <- @i + 1
+    };
+    out
+}
+
+pub def entityWorldCollider(e: Entity): Option Collider = match e.localCollider {
+    Some(c) -> Some(colliderTranslate(c, e.transform.pos)),
+    None -> None,
+}
+
+/// 3D world-space AABB for `e`, preserving `e.transform.pos.z` elevation for 2D/2.5D colliders.
+pub def entityWorldBounds3(e: Entity): Option Aabb3 = match entityWorldCollider(e) {
+    Some(ColAabb2(b)) -> Some(aabb3(b.minX, b.minY, e.transform.pos.z - 0.5, b.maxX, b.maxY, e.transform.pos.z + 0.5)),
+    Some(ColCircle(c)) -> Some(aabb3(
+        c.cx - c.radius, c.cy - c.radius, e.transform.pos.z - 0.5,
+        c.cx + c.radius, c.cy + c.radius, e.transform.pos.z + 0.5,
+    )),
+    Some(col) -> Some(colliderBounds3(col)),
+    None -> None,
+}
+
+// ============================================================================
+// Spatial Queries Over World (2D Grid + 3D BVH)
+// ============================================================================
+
+pub def worldBuildGrid2(w: World, cellSize: Float): Grid2 = {
+    let g = grid2New(cellSize);
+    let ents = worldEntitiesSorted(w);
+    let i = cell 0;
+    let n = vecLen(ents);
+    while (@i < n) {
+        let e = vecAt(ents, @i);
+        match entityWorldCollider(e) {
+            Some(col) -> grid2Insert(g, e.id.slot, colliderBounds2(col)),
+            None -> (),
+        };
+        i <- @i + 1
+    };
+    g
+}
+
+pub def worldBuildBvh3(w: World): Bvh3 = {
+    let items: Vec Bvh3Item = vecNew();
+    let ents = worldEntitiesSorted(w);
+    let i = cell 0;
+    let n = vecLen(ents);
+    while (@i < n) {
+        let e = vecAt(ents, @i);
+        match entityWorldBounds3(e) {
+            Some(b3) -> vecPush(items, Bvh3Item { id: e.id.slot, bounds: b3 }),
+            None -> (),
+        };
+        i <- @i + 1
+    };
+    bvh3Build(items)
+}
+
+/// Deterministic 3D raycast against all entities in `w` accelerated by `Bvh3`.
+pub def worldRaycast3(w: World, ray: Ray3, maxT: Float): Option (EntityId, RayHit) = {
+    let bvh = worldBuildBvh3(w);
+    let hit = bvh3Raycast(bvh, ray, maxT, (slotIdx, r, limit) -> {
+        let c = vecAt(w.slots, slotIdx);
+        if (c.meta.alive) {
+            match c.entity {
+                Some(e) -> match entityWorldCollider(e) {
+                    Some(ColAabb2(b)) -> raycastCollider(
+                        r,
+                        ColAabb3(aabb3(b.minX, b.minY, e.transform.pos.z - 0.5, b.maxX, b.maxY, e.transform.pos.z + 0.5)),
+                        limit
+                    ),
+                    Some(col) -> raycastCollider(r, col, limit),
+                    None -> None,
+                },
+                None -> None,
+            }
+        } else {
+            None
+        }
+    });
+    match hit {
+        Some(sh) -> {
+            let c = vecAt(w.slots, sh.targetId);
+            Some((EntityId { slot: sh.targetId, gen: c.meta.gen }, RayHit { t: sh.t, point: sh.point, normal: sh.normal }))
+        },
+        None -> None,
+    }
+}
+
+/// Deterministic 2D raycast against all entities in `w` accelerated by `Grid2`.
+pub def worldRaycast2(w: World, ray: Ray2, maxT: Float, cellSize: Float): Option (EntityId, RayHit) = {
+    let g = worldBuildGrid2(w, cellSize);
+    let r3 = Ray3 { origin: vec3(ray.ox, ray.oy, 0.0), dir: vec3(ray.dx, ray.dy, 0.0) };
+    let hit = grid2Raycast(g, ray, maxT, (slotIdx, _, limit) -> {
+        let c = vecAt(w.slots, slotIdx);
+        if (c.meta.alive) {
+            match c.entity {
+                Some(e) -> match entityWorldCollider(e) {
+                    Some(col) -> raycastCollider(r3, col, limit),
+                    None -> None,
+                },
+                None -> None,
+            }
+        } else {
+            None
+        }
+    });
+    match hit {
+        Some(sh) -> {
+            let c = vecAt(w.slots, sh.targetId);
+            Some((EntityId { slot: sh.targetId, gen: c.meta.gen }, RayHit { t: sh.t, point: sh.point, normal: sh.normal }))
+        },
+        None -> None,
+    }
+}
+
+// ============================================================================
+// Input Application & Who-Ate-Input Trace
+// ============================================================================
+
+pub def worldInputTrace(w: World): Vec InputTraceEntry = w.inputTrace
+
+def applyActionToGameplay(w: World, pid: EntityId, act: InputAction): Void = {
+    let speed = @(w.playerSpeed);
+    let _ = worldUpdateEntity(w, pid, (e) -> {
+        if (act.key == "move") {
+            let sx = scrubFloat(act.dx, 0.0);
+            let sy = scrubFloat(act.dy, 0.0);
+            Entity { ..e, vel: vec3(sx * speed, sy * speed, e.vel.z) }
+        } else if (act.key == "right" && act.pressed) {
+            Entity { ..e, vel: vec3(speed, e.vel.y, e.vel.z) }
+        } else if (act.key == "left" && act.pressed) {
+            Entity { ..e, vel: vec3(-speed, e.vel.y, e.vel.z) }
+        } else if (act.key == "up" && act.pressed) {
+            Entity { ..e, vel: vec3(e.vel.x, speed, e.vel.z) }
+        } else if (act.key == "down" && act.pressed) {
+            Entity { ..e, vel: vec3(e.vel.x, -speed, e.vel.z) }
+        } else if (act.key == "jump" && act.pressed) {
+            Entity { ..e, vel: vec3(e.vel.x, e.vel.y, speed), flags: e.flags | 1 }
+        } else if (act.key == "stop") {
+            Entity { ..e, vel: vec3Zero() }
+        } else {
+            e
+        }
+    });
+    ()
+}
+
+def applyInputFrame(w: World, frame: InputFrame): Void = {
+    let curTick = @(w.tick);
+    let cur = cell frame.actions;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(act, rest) -> {
+                cur <- rest;
+                let hasModal = match @(w.modalName) { Some(_) -> true, None -> false };
+                let hasMenu = match @(w.menuName) { Some(_) -> true, None -> false };
+                let hasPlayer = match @(w.playerId) {
+                    Some(pid) -> worldIsAlive(w, pid),
+                    None -> false,
+                };
+                let route = routeInputKernel(hasModal, hasMenu, hasPlayer, act.isSystem);
+                if (route == ROUTE_SYSTEM) {
+                    if (act.key == "close_modal" && act.pressed) {
+                        worldCloseModal(w)
+                    } else if (act.key == "close_menu" && act.pressed) {
+                        worldCloseMenu(w)
+                    };
+                    vecPush(w.inputTrace, InputTraceEntry {
+                        tick: curTick,
+                        actionKey: act.key,
+                        pressed: act.pressed,
+                        consumer: ConsumerSystem("system"),
+                        consumed: true,
+                        reason: "system_action",
+                    })
+                } else if (route == ROUTE_MODAL) {
+                    let mName = match @(w.modalName) { Some(n) -> n, None -> "modal" };
+                    vecPush(w.inputTrace, InputTraceEntry {
+                        tick: curTick,
+                        actionKey: act.key,
+                        pressed: act.pressed,
+                        consumer: ConsumerModal(mName),
+                        consumed: true,
+                        reason: "intercepted_by_modal:" + mName,
+                    })
+                } else if (route == ROUTE_MENU) {
+                    let mName = match @(w.menuName) { Some(n) -> n, None -> "menu" };
+                    vecPush(w.inputTrace, InputTraceEntry {
+                        tick: curTick,
+                        actionKey: act.key,
+                        pressed: act.pressed,
+                        consumer: ConsumerMenu(mName),
+                        consumed: true,
+                        reason: "intercepted_by_menu:" + mName,
+                    })
+                } else if (route == ROUTE_GAMEPLAY) {
+                    match @(w.playerId) {
+                        Some(pid) -> {
+                            applyActionToGameplay(w, pid, act);
+                            vecPush(w.inputTrace, InputTraceEntry {
+                                tick: curTick,
+                                actionKey: act.key,
+                                pressed: act.pressed,
+                                consumer: ConsumerGameplay(pid),
+                                consumed: true,
+                                reason: "gameplay_player",
+                            })
+                        },
+                        None -> (),
+                    }
+                } else {
+                    vecPush(w.inputTrace, InputTraceEntry {
+                        tick: curTick,
+                        actionKey: act.key,
+                        pressed: act.pressed,
+                        consumer: ConsumerNone,
+                        consumed: false,
+                        reason: "unrouted_no_consumer",
+                    })
+                }
+            },
+        }
+    }
+}
+
+// ============================================================================
+// Canonical WorldDigest (Bit-Exact SHA-256) & Tick Snapshot
+// ============================================================================
+
+def hashInt64(h: Sha256, v: Int): Void = {
+    sha256UpdateByte(h, v & 255);
+    sha256UpdateByte(h, (v >>> 8) & 255);
+    sha256UpdateByte(h, (v >>> 16) & 255);
+    sha256UpdateByte(h, (v >>> 24) & 255);
+    sha256UpdateByte(h, (v >>> 32) & 255);
+    sha256UpdateByte(h, (v >>> 40) & 255);
+    sha256UpdateByte(h, (v >>> 48) & 255);
+    sha256UpdateByte(h, (v >>> 56) & 255)
+}
+
+def hashFloat64(h: Sha256, v: Float): Void =
+    hashInt64(h, floatCanonicalBits(v))
+
+def hashBool(h: Sha256, b: Bool): Void =
+    sha256UpdateByte(h, if (b) 1 else 0)
+
+def hashStr(h: Sha256, s: String): Void = {
+    hashInt64(h, strLen(s));
+    sha256Update(h, s)
+}
+
+def hashVec3(h: Sha256, v: Vec3): Void = {
+    hashFloat64(h, v.x);
+    hashFloat64(h, v.y);
+    hashFloat64(h, v.z)
+}
+
+def hashQuat(h: Sha256, q: Quat): Void = {
+    hashFloat64(h, q.x);
+    hashFloat64(h, q.y);
+    hashFloat64(h, q.z);
+    hashFloat64(h, q.w)
+}
+
+def hashCollider(h: Sha256, col: Option Collider): Void = match col {
+    None -> sha256UpdateByte(h, 0),
+    Some(ColAabb2(b)) -> {
+        sha256UpdateByte(h, 1);
+        hashFloat64(h, b.minX); hashFloat64(h, b.minY);
+        hashFloat64(h, b.maxX); hashFloat64(h, b.maxY)
+    },
+    Some(ColCircle(c)) -> {
+        sha256UpdateByte(h, 2);
+        hashFloat64(h, c.cx); hashFloat64(h, c.cy); hashFloat64(h, c.radius)
+    },
+    Some(ColAabb3(b)) -> {
+        sha256UpdateByte(h, 3);
+        hashFloat64(h, b.minX); hashFloat64(h, b.minY); hashFloat64(h, b.minZ);
+        hashFloat64(h, b.maxX); hashFloat64(h, b.maxY); hashFloat64(h, b.maxZ)
+    },
+    Some(ColSphere(s)) -> {
+        sha256UpdateByte(h, 4);
+        hashVec3(h, s.center); hashFloat64(h, s.radius)
+    },
+    Some(ColCapsule(c)) -> {
+        sha256UpdateByte(h, 5);
+        hashVec3(h, c.a); hashVec3(h, c.b); hashFloat64(h, c.radius)
+    },
+}
+
+/// Compute a 64-bit FNV-1a mix from a hex string for fast verified index scanning.
+def digestTag64FromHex(hex: String): Int = {
+    let acc = cell -3750763034362895579; // 0xcbf29ce484222325
+    let n = strLen(hex);
+    let i = cell 0;
+    while (@i < n) {
+        acc <- (@acc ^ strByteAt(hex, @i)) * 1099511628211;
+        i <- @i + 1
+    };
+    @acc
+}
+
+/// Compute canonical subsystem and combined SHA-256 digests of `w`.
+pub def worldDigest(w: World): WorldDigest = {
+    let t = @(w.tick);
+    let r = @(w.rng);
+    let hRng = sha256New();
+    hashInt64(hRng, r.s0);
+    hashInt64(hRng, r.s1);
+    hashInt64(hRng, r.s2);
+    hashInt64(hRng, r.s3);
+    hashInt64(hRng, r.draws);
+    let rngHex = sha256FinishHex(hRng);
+
+    let ents = worldEntitiesSorted(w);
+    let hEnt = sha256New();
+    let hSpa = sha256New();
+    let n = vecLen(ents);
+    hashInt64(hEnt, n);
+    hashInt64(hSpa, n);
+    let i = cell 0;
+    while (@i < n) {
+        let e = vecAt(ents, @i);
+        hashInt64(hEnt, e.id.slot);
+        hashInt64(hEnt, e.id.gen);
+        hashStr(hEnt, e.tag);
+        hashInt64(hEnt, e.layer);
+        hashVec3(hEnt, e.transform.pos);
+        hashQuat(hEnt, e.transform.rot);
+        hashVec3(hEnt, e.transform.scale);
+        hashVec3(hEnt, e.vel);
+        hashFloat64(hEnt, e.hp);
+        hashInt64(hEnt, e.flags);
+        hashBool(hEnt, e.solid);
+        hashBool(hEnt, e.active);
+        hashInt64(hSpa, e.id.slot);
+        hashCollider(hSpa, entityWorldCollider(e));
+        i <- @i + 1
+    };
+    let entHex = sha256FinishHex(hEnt);
+    let spaHex = sha256FinishHex(hSpa);
+
+    let hComb = sha256New();
+    hashInt64(hComb, t);
+    hashInt64(hComb, @(w.nonfiniteScrubbed));
+    hashStr(hComb, rngHex);
+    hashStr(hComb, entHex);
+    hashStr(hComb, spaHex);
+    let combHex = sha256FinishHex(hComb);
+
+    WorldDigest {
+        tick: t,
+        rngHash: rngHex,
+        entitiesHash: entHex,
+        spatialHash: spaHex,
+        combinedHash: combHex,
+    }
+}
+
+def captureTickRecord(w: World): TickRecord = {
+    let d = worldDigest(w);
+    let ents = worldEntitiesSorted(w);
+    let snaps: Vec EntitySnapshot = vecNew();
+    let i = cell 0;
+    let n = vecLen(ents);
+    while (@i < n) {
+        let e = vecAt(ents, @i);
+        vecPush(snaps, EntitySnapshot {
+            id: e.id,
+            tag: e.tag,
+            layer: e.layer,
+            transform: e.transform,
+            vel: e.vel,
+            hp: e.hp,
+            flags: e.flags,
+            solid: e.solid,
+            active: e.active,
+        });
+        i <- @i + 1
+    };
+    TickRecord {
+        tick: d.tick,
+        digest: d,
+        digestTag64: digestTag64FromHex(d.combinedHash),
+        rng: @(w.rng),
+        nonfiniteScrubbed: @(w.nonfiniteScrubbed),
+        entities: snaps,
+    }
+}
+
+// ============================================================================
+// Fixed-Step 60 Hz Simulation Step
+// ============================================================================
+
+def resolveSolidPair(w: World, ea: Entity, eb: Entity): Void =
+    match (entityWorldCollider(ea), entityWorldCollider(eb)) {
+        (Some(ca), Some(cb)) -> match overlapColliders(ca, cb) {
+            Some(hit) if (hit.depth > 1.0e-7) -> {
+                // Static entities (`vel == 0` and `(flags & 2) != 0` or immovable wall) stay fixed;
+                // moving entities push back along the separation normal.
+                let aStatic = (ea.flags & 2) != 0;
+                let bStatic = (eb.flags & 2) != 0;
+                if (!aStatic && bStatic) {
+                    let _ = worldSetPos(w, ea.id, ea.transform.pos + hit.normal * hit.depth);
+                    ()
+                } else if (aStatic && !bStatic) {
+                    let _ = worldSetPos(w, eb.id, eb.transform.pos - hit.normal * hit.depth);
+                    ()
+                } else if (!aStatic && !bStatic) {
+                    let halfPush = hit.normal * (0.5 * hit.depth);
+                    let _ = worldSetPos(w, ea.id, ea.transform.pos + halfPush);
+                    let _ = worldSetPos(w, eb.id, eb.transform.pos - halfPush);
+                    ()
+                }
+            },
+            _ -> (),
+        },
+        _ -> (),
+    }
+
+/// Advance the simulation by exactly one deterministic 60 Hz tick with `frame`.
+pub def worldStepTick(w: World, frame: InputFrame): WorldDigest = {
+    if (@(w.recording)) {
+        vecPush(w.replayFrames, frame)
+    };
+    applyInputFrame(w, frame);
+
+    // 1. Integrate entity velocities using exact FIXED_DT (1/60 s) + NaN/Inf scrub.
+    let nSlots = vecLen(w.slots);
+    let i = cell 0;
+    while (@i < nSlots) {
+        let c = vecAt(w.slots, @i);
+        if (c.meta.alive) {
+            match c.entity {
+                Some(e) if (e.active) -> {
+                    let nextPos = e.transform.pos + e.vel * FIXED_DT;
+                    let nextTr = Transform { ..e.transform, pos: nextPos };
+                    let st = scrubTransform(nextTr);
+                    let sv = scrubVec3(e.vel, 0.0);
+                    let sc = st.scrubbed + sv.scrubbed;
+                    if (sc > 0) {
+                        w.nonfiniteScrubbed <- @(w.nonfiniteScrubbed) + sc
+                    };
+                    let updated = Entity { ..e, transform: st.value, vel: sv.value };
+                    vecSet(w.slots, @i, SlotCell { meta: c.meta, entity: Some(updated) })
+                },
+                _ -> (),
+            }
+        };
+        i <- @i + 1
+    };
+
+    // 2. Deterministic solid collision resolution in canonical (slotA < slotB) order.
+    if (@(w.resolveCollisions)) {
+        let ents = worldEntitiesSorted(w);
+        let en = vecLen(ents);
+        let a = cell 0;
+        while (@a < en) {
+            let ea0 = vecAt(ents, @a);
+            if (ea0.solid && ea0.active) {
+                let b = cell (@a + 1);
+                while (@b < en) {
+                    let eb0 = vecAt(ents, @b);
+                    if (eb0.solid && eb0.active) {
+                        // Re-read fresh positions so cascaded separations remain deterministic.
+                        match (worldGetEntity(w, ea0.id), worldGetEntity(w, eb0.id)) {
+                            (Some(ea), Some(eb)) -> resolveSolidPair(w, ea, eb),
+                            _ -> (),
+                        }
+                    };
+                    b <- @b + 1
+                }
+            };
+            a <- @a + 1
+        }
+    };
+
+    w.tick <- @(w.tick) + 1;
+    let rec = captureTickRecord(w);
+    if (@(w.recording)) {
+        vecPush(w.replayRecords, rec)
+    };
+    rec.digest
+}
+
+/// Advance the world by `deltaUnits` (where 1000 units = 1 exact 60 Hz tick),
+/// running the verified `accumAdvance` kernel and stepping the world `steps` times.
+pub def worldAdvanceTime(w: World, deltaUnits: Int, actions: List InputAction): Int = {
+    let clampedDelta = if (deltaUnits < 0) 0 else if (deltaUnits > 1000000000) 1000000000 else deltaUnits;
+    let res = accumAdvance(@(w.accumUnits), clampedDelta, FIXED_STEP_UNITS, w.maxSubsteps);
+    w.accumUnits <- res.nextAccum;
+    let s = cell 0;
+    while (@s < res.steps) {
+        let frameActs = if (@s == 0) actions else Nil;
+        let _ = worldStepTick(w, InputFrame { tick: @(w.tick), actions: frameActs });
+        s <- @s + 1
+    };
+    res.steps
+}
+
+/// Export the recorded `ReplayLog` of this world.
+pub def worldExportReplay(w: World): ReplayLog =
+    ReplayLog { seed: w.seed, frames: w.replayFrames, records: w.replayRecords }
+
+// ============================================================================
+// Pinpoint `replayDiff` (Tick / EntityId / Field Divergence Diagnosis)
+// ============================================================================
+
+def floatDiff(a: Float, b: Float): Bool =
+    floatCanonicalBits(a) != floatCanonicalBits(b)
+
+def diffFloatField(tick: Int, id: EntityId, field: String, a: Float, b: Float): Option ReplayDivergence =
+    if (floatDiff(a, b)) {
+        Some(ReplayDivergence {
+            tick: tick,
+            entityId: Some(id),
+            field: field,
+            expected: floatToStr(canonicalZero(a)) + " (bits:" + intToStr(floatCanonicalBits(a)) + ")",
+            actual: floatToStr(canonicalZero(b)) + " (bits:" + intToStr(floatCanonicalBits(b)) + ")",
+        })
+    } else {
+        None
+    }
+
+def orElseDiv(a: Option ReplayDivergence, b: () -> Option ReplayDivergence): Option ReplayDivergence =
+    match a {
+        Some(_) -> a,
+        None -> b(),
+    }
+
+def diffEntitySnapshot(tick: Int, ea: EntitySnapshot, eb: EntitySnapshot): Option ReplayDivergence =
+    if (ea.id != eb.id) {
+        Some(ReplayDivergence {
+            tick: tick,
+            entityId: Some(ea.id),
+            field: "entity.id",
+            expected: intToStr(ea.id.slot) + ":" + intToStr(ea.id.gen),
+            actual: intToStr(eb.id.slot) + ":" + intToStr(eb.id.gen),
+        })
+    } else if (ea.tag != eb.tag) {
+        Some(ReplayDivergence { tick: tick, entityId: Some(ea.id), field: "tag", expected: ea.tag, actual: eb.tag })
+    } else if (ea.layer != eb.layer) {
+        Some(ReplayDivergence {
+            tick: tick, entityId: Some(ea.id), field: "layer",
+            expected: intToStr(ea.layer), actual: intToStr(eb.layer),
+        })
+    } else {
+        let f0 = diffFloatField(tick, ea.id, "pos.x", ea.transform.pos.x, eb.transform.pos.x);
+        let f1 = orElseDiv(f0, () -> diffFloatField(tick, ea.id, "pos.y", ea.transform.pos.y, eb.transform.pos.y));
+        let f2 = orElseDiv(f1, () -> diffFloatField(tick, ea.id, "pos.z", ea.transform.pos.z, eb.transform.pos.z));
+        let f3 = orElseDiv(f2, () -> diffFloatField(tick, ea.id, "rot.x", ea.transform.rot.x, eb.transform.rot.x));
+        let f4 = orElseDiv(f3, () -> diffFloatField(tick, ea.id, "rot.y", ea.transform.rot.y, eb.transform.rot.y));
+        let f5 = orElseDiv(f4, () -> diffFloatField(tick, ea.id, "rot.z", ea.transform.rot.z, eb.transform.rot.z));
+        let f6 = orElseDiv(f5, () -> diffFloatField(tick, ea.id, "rot.w", ea.transform.rot.w, eb.transform.rot.w));
+        let f7 = orElseDiv(f6, () -> diffFloatField(tick, ea.id, "scale.x", ea.transform.scale.x, eb.transform.scale.x));
+        let f8 = orElseDiv(f7, () -> diffFloatField(tick, ea.id, "scale.y", ea.transform.scale.y, eb.transform.scale.y));
+        let f9 = orElseDiv(f8, () -> diffFloatField(tick, ea.id, "scale.z", ea.transform.scale.z, eb.transform.scale.z));
+        let f10 = orElseDiv(f9, () -> diffFloatField(tick, ea.id, "vel.x", ea.vel.x, eb.vel.x));
+        let f11 = orElseDiv(f10, () -> diffFloatField(tick, ea.id, "vel.y", ea.vel.y, eb.vel.y));
+        let f12 = orElseDiv(f11, () -> diffFloatField(tick, ea.id, "vel.z", ea.vel.z, eb.vel.z));
+        let f13 = orElseDiv(f12, () -> diffFloatField(tick, ea.id, "hp", ea.hp, eb.hp));
+        orElseDiv(f13, () -> {
+            if (ea.flags != eb.flags) {
+                Some(ReplayDivergence {
+                    tick: tick, entityId: Some(ea.id), field: "flags",
+                    expected: intToStr(ea.flags), actual: intToStr(eb.flags),
+                })
+            } else if (ea.solid != eb.solid) {
+                Some(ReplayDivergence {
+                    tick: tick, entityId: Some(ea.id), field: "solid",
+                    expected: if (ea.solid) "true" else "false",
+                    actual: if (eb.solid) "true" else "false",
+                })
+            } else if (ea.active != eb.active) {
+                Some(ReplayDivergence {
+                    tick: tick, entityId: Some(ea.id), field: "active",
+                    expected: if (ea.active) "true" else "false",
+                    actual: if (eb.active) "true" else "false",
+                })
+            } else {
+                None
+            }
+        })
+    }
+
+def diffTickRecord(ra: TickRecord, rb: TickRecord): Option ReplayDivergence =
+    if (ra.tick != rb.tick) {
+        Some(ReplayDivergence {
+            tick: ra.tick, entityId: None, field: "tick",
+            expected: intToStr(ra.tick), actual: intToStr(rb.tick),
+        })
+    } else if (ra.rng.s0 != rb.rng.s0) {
+        Some(ReplayDivergence {
+            tick: ra.tick, entityId: None, field: "rng.s0",
+            expected: intToStr(ra.rng.s0), actual: intToStr(rb.rng.s0),
+        })
+    } else if (ra.rng.draws != rb.rng.draws) {
+        Some(ReplayDivergence {
+            tick: ra.tick, entityId: None, field: "rng.draws",
+            expected: intToStr(ra.rng.draws), actual: intToStr(rb.rng.draws),
+        })
+    } else if (ra.nonfiniteScrubbed != rb.nonfiniteScrubbed) {
+        Some(ReplayDivergence {
+            tick: ra.tick, entityId: None, field: "nonfinite_scrubbed",
+            expected: intToStr(ra.nonfiniteScrubbed), actual: intToStr(rb.nonfiniteScrubbed),
+        })
+    } else {
+        let la = vecLen(ra.entities);
+        let lb = vecLen(rb.entities);
+        let lim = if (la <= lb) la else lb;
+        let i = cell 0;
+        let found: Cell (Option ReplayDivergence) = cell None;
+        while (@i < lim) {
+            match @found {
+                Some(_) -> break,
+                None -> {
+                    found <- diffEntitySnapshot(ra.tick, vecAt(ra.entities, @i), vecAt(rb.entities, @i));
+                    i <- @i + 1
+                },
+            }
+        };
+        match @found {
+            Some(d) -> Some(d),
+            None -> if (la != lb) {
+                let extraId = if (la > lb) Some(vecAt(ra.entities, lim).id) else Some(vecAt(rb.entities, lim).id);
+                Some(ReplayDivergence {
+                    tick: ra.tick,
+                    entityId: extraId,
+                    field: "entity_count",
+                    expected: intToStr(la),
+                    actual: intToStr(lb),
+                })
+            } else if (ra.digest.combinedHash != rb.digest.combinedHash) {
+                Some(ReplayDivergence {
+                    tick: ra.tick,
+                    entityId: None,
+                    field: "digest.combined",
+                    expected: ra.digest.combinedHash,
+                    actual: rb.digest.combinedHash,
+                })
+            } else {
+                None
+            },
+        }
+    }
+
+/// Pinpoint the exact first divergence `(tick, entityId, field, expected, actual)` between two replays.
+/// Uses the verified `firstDivergentIdx` kernel on the tick digest stream as Single Source of Truth.
+pub def replayDiff(expected: ReplayLog, actual: ReplayLog): Option ReplayDivergence = {
+    let tagsA: Vec Int = vecNew();
+    let tagsB: Vec Int = vecNew();
+    let na = vecLen(expected.records);
+    let nb = vecLen(actual.records);
+    let ia = cell 0;
+    while (@ia < na) {
+        vecPush(tagsA, vecAt(expected.records, @ia).digestTag64);
+        ia <- @ia + 1
+    };
+    let ib = cell 0;
+    while (@ib < nb) {
+        vecPush(tagsB, vecAt(actual.records, @ib).digestTag64);
+        ib <- @ib + 1
+    };
+    match firstDivergentIdx(tagsA, tagsB) {
+        Some(k) -> {
+            if (k >= na || k >= nb) {
+                let t = if (k < na) vecAt(expected.records, k).tick
+                        else if (k < nb) vecAt(actual.records, k).tick
+                        else k;
+                Some(ReplayDivergence {
+                    tick: t,
+                    entityId: None,
+                    field: "replay.length",
+                    expected: intToStr(na),
+                    actual: intToStr(nb),
+                })
+            } else {
+                diffTickRecord(vecAt(expected.records, k), vecAt(actual.records, k))
+            }
+        },
+        None -> {
+            // Double-check full SHA-256 hex equality in case of 64-bit tag collision.
+            let j = cell 0;
+            let res: Cell (Option ReplayDivergence) = cell None;
+            while (@j < na) {
+                let ra = vecAt(expected.records, @j);
+                let rb = vecAt(actual.records, @j);
+                if (ra.digest.combinedHash != rb.digest.combinedHash) {
+                    res <- diffTickRecord(ra, rb);
+                    break
+                };
+                j <- @j + 1
+            };
+            @res
+        },
+    }
+}

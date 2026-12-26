@@ -1,0 +1,7 @@
+build/
+dist/
+*.wasm
+*.ll
+*.o
+.DS_Store
+sidra.local.toml
