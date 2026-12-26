@@ -1,0 +1,101 @@
+// ∞-step inductive protocol proof (`--protocol --induction`) for Orrery's
+// deterministic `AudioBus` voice-cap, mute gate, and event accounting kernels (`orrery.view.audio`).
+// Single Source of Truth: invokes production `audioVoiceAllowed`, `audioMixGainMilli`, `audioIsClippingMilli`.
+//
+// Proves across unbounded frames:
+//   1. `0 <= activeVoices <= maxVoices` always holds (voice pool never overflows).
+//   2. `emitted + dropped == totalRequests` (zero silent unrecorded event loss).
+//   3. When muted, `lastGainMilli == 0` (mute strictly silences output).
+//   4. Clipping counter only increments when `peakMilli > thresholdMilli`.
+//
+// Run via:
+//   sidra verify --pkg orrery=./src --timeout 30000 verify/audio_voice_protocol.sdr --protocol --induction
+
+use orrery.view.audio.{audioVoiceAllowed, audioMixGainMilli, audioIsClippingMilli}
+
+data AudioProtoState {
+    activeVoices: Int,
+    maxVoices: Int,
+    totalRequests: Int,
+    emitted: Int,
+    dropped: Int,
+    muted: Bool,
+    lastGainMilli: Int,
+    peakMilli: Int,
+    clippedCount: Int,
+} : Eq
+
+def protocolInit(): AudioProtoState = AudioProtoState {
+    activeVoices: 0,
+    maxVoices: 16,
+    totalRequests: 0,
+    emitted: 0,
+    dropped: 0,
+    muted: false,
+    lastGainMilli: 0,
+    peakMilli: 0,
+    clippedCount: 0,
+}
+
+def protocolStep_play(p: AudioProtoState, volMilli: Int, masterMilli: Int, attenMilli: Int): AudioProtoState
+    requires volMilli >= 0 && volMilli <= 2000
+    requires masterMilli >= 0 && masterMilli <= 2000
+    requires attenMilli >= 0 && attenMilli <= 1000
+    requires p.totalRequests >= 0 && p.totalRequests < 1000000
+= {
+    let gain = audioMixGainMilli(volMilli, masterMilli, attenMilli, p.muted);
+    let canEmit = !p.muted && audioVoiceAllowed(p.activeVoices, p.maxVoices);
+    let nextActive = if (canEmit) p.activeVoices + 1 else p.activeVoices;
+    let nextEmitted = if (canEmit) p.emitted + 1 else p.emitted;
+    let nextDropped = if (canEmit) p.dropped else p.dropped + 1;
+    let nextPeak = if (canEmit && gain > p.peakMilli) gain else p.peakMilli;
+    let nextClips = if (canEmit && audioIsClippingMilli(gain, 1000)) p.clippedCount + 1 else p.clippedCount;
+    AudioProtoState {
+        activeVoices: nextActive,
+        maxVoices: p.maxVoices,
+        totalRequests: p.totalRequests + 1,
+        emitted: nextEmitted,
+        dropped: nextDropped,
+        muted: p.muted,
+        lastGainMilli: gain,
+        peakMilli: nextPeak,
+        clippedCount: nextClips,
+    }
+}
+
+def protocolStep_flush(p: AudioProtoState): AudioProtoState =
+    AudioProtoState {
+        activeVoices: 0,
+        maxVoices: p.maxVoices,
+        totalRequests: p.totalRequests,
+        emitted: p.emitted,
+        dropped: p.dropped,
+        muted: p.muted,
+        lastGainMilli: 0,
+        peakMilli: p.peakMilli,
+        clippedCount: p.clippedCount,
+    }
+
+def protocolStep_toggleMute(p: AudioProtoState, muted: Bool): AudioProtoState =
+    AudioProtoState {
+        activeVoices: p.activeVoices,
+        maxVoices: p.maxVoices,
+        totalRequests: p.totalRequests,
+        emitted: p.emitted,
+        dropped: p.dropped,
+        muted: muted,
+        lastGainMilli: if (muted) 0 else p.lastGainMilli,
+        peakMilli: p.peakMilli,
+        clippedCount: p.clippedCount,
+    }
+
+def protocolInvariant(p: AudioProtoState): Bool =
+    p.maxVoices == 16
+        && p.activeVoices >= 0 && p.activeVoices <= p.maxVoices
+        && p.totalRequests >= 0 && p.totalRequests <= 1000000
+        && p.emitted >= 0 && p.dropped >= 0
+        && p.emitted + p.dropped == p.totalRequests
+        && p.lastGainMilli >= 0 && p.lastGainMilli <= 4000
+        && p.peakMilli >= 0 && p.peakMilli <= 4000
+        && p.clippedCount >= 0 && p.clippedCount <= p.emitted
+        && (p.muted ==> p.lastGainMilli == 0)

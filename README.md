@@ -14,10 +14,26 @@ Orrery isolates deterministic simulation (`sim`) and AI-first headless introspec
 ## Quick Start
 
 ```sh
-make check    # sidra check (typecheck + lints, effect-l3 denied)
-make verify   # sidra verify (IEEE/BV + Real geometry + ∞-step protocol induction)
-make test     # sidra test (2D, 3D, 2.5D, Argus, 16-way parallel determinism)
-make all      # run full gate
+make check      # sidra check (typecheck + lints, effect-l3 denied)
+make audit-dag  # verify strict acyclic Layer 1 -> Layer 2 -> Layer 3 DAG
+make verify     # sidra verify (IEEE/BV + Real geometry + ∞-step protocol induction)
+make test       # sidra test (2D, 2.5D, 3D, PNG, AudioBus, HTTP/MCP, 16-way determinism)
+make build      # compile build/orrery CLI binary
+make all        # run full gate
+```
+
+## Phase 2 CLI (`build/orrery`)
+
+```sh
+# Headless offscreen PNG capture (2D / 2.5D / stylized 3D)
+./build/orrery --scene 3d --ticks 15 --width 480 --height 270 --render scene_3d.png
+
+# Live loopback Argus HTTP/1.1 API
+# (GET /health, POST /step, GET /entities, GET /trace, GET /input, GET /feel, GET /digest, GET /frame.png, POST /mcp)
+./build/orrery --scene 3d --http 8787
+
+# Live stdio MCP JSON-RPC 2.0 server (< 600 tokens tool schema)
+./build/orrery --scene 2d --mcp
 ```
 
 ## Documentation

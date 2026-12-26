@@ -14,6 +14,7 @@ use std.list.{listLen, listNth}
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecAt}
 use std.str.{intToStr, strContains, strStartsWith}
 use std.math.{isFinite, abs}
+use std.bytes.{bytesLen, bytesGet, bytesZeroed, bytesSet}
 use std.codec.{Value, VObj, VArr, VStr, VInt, VBool, (:=)}
 use sys.fs.readFile
 
@@ -53,10 +54,24 @@ use orrery.{
     worldExportReplay, replayDiff,
     // Layer 2: Argus
     argusStep, argusGetEntities, argusGetInputTrace, argusGetFeelReport, argusDiffReplays,
+    ArgusFrameData, ArgusHooks,
     valueToJson, parseJson,
     argusMcpTools, argusMcpToolsetTools, argusMcpSchemaJson, argusMcpTokenEstimate,
     argusDispatchMcpTool, generateLlmsTxt,
-    runParallelInstances, verifyDeterminismParallel, runParallelSeeds
+    runParallelInstances, verifyDeterminismParallel, runParallelSeeds,
+    clampHttpFrameDim, contentLengthAllowed, HttpRequest, handleMcpMessage, handleHttpRequest,
+    // Layer 3: View (PNG, Camera, Audio, Viewport)
+    clampByte, pixelOffsetRgba, zlibStoredBlockLen, blendChannel8, encodeRgbaPng, encodeBase64,
+    clampViewportDim, clampPixelCoord, depthTestPass, fogFactorLinear,
+    camera2d, camera25d, camera3d, cameraProjectPoint, cameraViewMatrix, cameraProjMatrix,
+    defaultLighting2d, defaultLighting3d,
+    BoneDef, Skeleton, AnimKeyframe, AnimationClip, emptySkeleton, skeletonBoneCount, animSampleClip,
+    audioClampMilli, audioVoiceAllowed, audioMixGainMilli, audioIsClippingMilli,
+    audioSpatialAtten, audioStereoPan,
+    AudioBusConfig, defaultAudioBusConfig, headlessAudioHost,
+    audioBusNew, audioBusTrace, audioBusSetMuted, audioBusPlay, audioBusFlush, audioBusFeelReport,
+    edgeInsideTri, clampSpanBound, meshBox, meshSphere, meshCapsule, meshPlane,
+    syncRenderScene, renderWorldToPng, renderedFramePngBase64, gpuBackendCompatSummary
 }
 
 def gPassed: Cell Int = cell 0
@@ -480,12 +495,12 @@ def testArgusJsonMcpAndLlmsTxt(): Void = {
         Err(_) -> check("argus.json_roundtrip", false),
     };
 
-    // MCP Toolset structure & strict < 2000 token budget
+    // MCP Toolset structure & strict < 2000 token budget (now 8 tools including inspect.frame)
     let tools = argusMcpTools();
     let simTools = argusMcpToolsetTools("sim");
     let inspTools = argusMcpToolsetTools("inspect");
     let critTools = argusMcpToolsetTools("critic");
-    check("argus.mcp_3_toolsets", listLen(simTools) >= 2 && listLen(inspTools) >= 3 && listLen(critTools) >= 2 && listLen(tools) == 7);
+    check("argus.mcp_3_toolsets", listLen(simTools) >= 2 && listLen(inspTools) >= 4 && listLen(critTools) >= 2 && listLen(tools) == 8);
 
     let schemaJson = argusMcpSchemaJson();
     let tokEst = argusMcpTokenEstimate();
@@ -531,6 +546,214 @@ def testArgusJsonMcpAndLlmsTxt(): Void = {
         && strContains(llms, "pub def argusGetFeelReport"))
 }
 
+// ============================================================================
+// 8. Phase 2: Layer 3 View (PNG, Camera, 2D/2.5D/3D Render), AudioBus & HTTP/MCP
+// ============================================================================
+
+def isValidPngBytes(png: std.bytes.Bytes): Bool =
+    bytesLen(png) > 57
+        && bytesGet(png, 0) == 137
+        && bytesGet(png, 1) == 80
+        && bytesGet(png, 2) == 78
+        && bytesGet(png, 3) == 71
+        && bytesGet(png, 4) == 13
+        && bytesGet(png, 5) == 10
+        && bytesGet(png, 6) == 26
+        && bytesGet(png, 7) == 10
+
+def testViewPngCameraAndRender(): Void = {
+    // Verified PNG / raster helper sanity
+    check("view.png.clamp_byte", clampByte(-5) == 0 && clampByte(120) == 120 && clampByte(300) == 255);
+    check("view.png.pixel_off", pixelOffsetRgba(2, 3, 16, 16) == (3 * 16 + 2) * 4);
+    check("view.png.zlib_block", zlibStoredBlockLen(100) == 100 && zlibStoredBlockLen(70000) == 65535);
+    check("view.png.blend", blendChannel8(0, 255, 255) == 255 && blendChannel8(100, 200, 0) == 100);
+    check("view.cam.clamp_dim", clampViewportDim(4, 16, 1024) == 16 && clampViewportDim(2000, 16, 1024) == 1024);
+    check("view.cam.clamp_px", clampPixelCoord(-1, 64) == 0 && clampPixelCoord(99, 64) == 63);
+    check("view.cam.depth_test", depthTestPass(0.2, 0.5) && !depthTestPass(0.8, 0.5) && !depthTestPass(-0.1, 0.5));
+    check("view.cam.fog_bounds", fogFactorLinear(5.0, 10.0, 30.0) == 0.0 && fogFactorLinear(35.0, 10.0, 30.0) == 1.0 && approxEq(fogFactorLinear(20.0, 10.0, 30.0), 0.5, 1.0e-6));
+    check("view.raster.edge_winding", edgeInsideTri(1.0, 2.0, 3.0) && edgeInsideTri(-1.0, -2.0, -3.0) && !edgeInsideTri(1.0, -1.0, 2.0));
+    check("view.raster.span_clamp", clampSpanBound(-3, 100) == 0 && clampSpanBound(150, 100) == 100);
+
+    // Lightweight Skeleton & AnimationClip extension slots
+    let skel = emptySkeleton("hero_rig");
+    check("view.anim.empty_skel", skeletonBoneCount(skel) == 0);
+    let clip = AnimationClip {
+        name: "bob",
+        durationSec: 2.0,
+        looping: true,
+        keyframes: [
+            AnimKeyframe { timeSec: 0.0, posOffset: vec3(0.0, 0.0, 0.0), scaleMul: vec3One() },
+            AnimKeyframe { timeSec: 1.0, posOffset: vec3(0.0, 2.0, 0.0), scaleMul: vec3(1.2, 1.2, 1.2) },
+            AnimKeyframe { timeSec: 2.0, posOffset: vec3(0.0, 0.0, 0.0), scaleMul: vec3One() },
+        ],
+    };
+    let sMid = animSampleClip(clip, 0.5);
+    check("view.anim.clip_lerp", approxEq(sMid.posOffset.y, 1.0, 1.0e-5) && approxEq(sMid.scaleMul.x, 1.1, 1.0e-5));
+
+    // Procedural 3D meshes
+    let mBox = meshBox(1.0, 1.0, 1.0);
+    let mSph = meshSphere(1.0, 10, 6);
+    let mCap = meshCapsule(0.6, 0.4, 10, 2);
+    let mPln = meshPlane(4.0, 4.0);
+    check("view.mesh.tris", vecLen(mBox.tris) == 12 && vecLen(mSph.tris) > 40 && vecLen(mCap.tris) > 40 && vecLen(mPln.tris) == 2);
+
+    // Direct RGBA -> PNG + Base64 test
+    let raw = bytesZeroed(8 * 8 * 4);
+    bytesSet(raw, 0, 255); bytesSet(raw, 3, 255);
+    let miniPng = encodeRgbaPng(raw, 8, 8);
+    check("view.png.valid_header", isValidPngBytes(miniPng));
+    check("view.png.b64_prefix", strStartsWith(encodeBase64(miniPng), "iVBORw0KGgo"));
+
+    // Camera projections (2D, 2.5D, 3D)
+    let c2 = camera2d(0.0, 0.0, 16.0, 9.0);
+    let c25 = camera25d(0.0, 0.0, 16.0, 9.0);
+    let c3 = camera3d(vec3(0.0, 4.0, 10.0), vec3(0.0, 0.0, 0.0), 0.9, 0.2, 50.0);
+    let p2 = cameraProjectPoint(c2, vec3(0.0, 0.0, 0.0), 160, 90);
+    let p25 = cameraProjectPoint(c25, vec3(0.0, 0.0, 2.0), 160, 90);
+    let p3 = cameraProjectPoint(c3, vec3(0.0, 0.0, 0.0), 160, 90);
+    check("view.cam.2d_center", approxEq(p2.x, 80.0, 0.5) && approxEq(p2.y, 45.0, 0.5) && p2.visible);
+    check("view.cam.25d_elevates_y", p25.y < 45.0 && p25.visible);
+    check("view.cam.3d_center", approxEq(p3.x, 80.0, 1.0) && p3.visible);
+    let _vm = cameraViewMatrix(c3);
+    let _pm = cameraProjMatrix(c3, 16.0 / 9.0);
+    check("view.compat_note", strContains(gpuBackendCompatSummary(), "three.sdr"));
+
+    // 2D Offscreen Render: read-only World invariance + bit-exact determinism + tick delta
+    let (w2, _, _) = build2dArenaWorld(909);
+    let digestBefore = worldDigest(w2);
+    let f2a = renderWorldToPng(w2, c2, defaultLighting2d(), 96, 54, "2d");
+    let f2b = renderWorldToPng(w2, c2, defaultLighting2d(), 96, 54, "2d");
+    let digestAfter = worldDigest(w2);
+    check("view.2d.valid_png", isValidPngBytes(f2a.png) && f2a.drawCount >= 3);
+    check("view.2d.deterministic_hash", f2a.frameHash == f2b.frameHash);
+    check("view.2d.readonly_world", digestBefore.combinedHash == digestAfter.combinedHash);
+    let _ = argusStep(w2, 12, [inputFrame(0, [inputAction("right", true)])]);
+    let f2c = renderWorldToPng(w2, c2, defaultLighting2d(), 96, 54, "2d");
+    check("view.2d.changes_after_step", f2c.frameHash != f2a.frameHash);
+
+    // 2.5D Offscreen Render
+    let w25 = worldNew(111);
+    let _ = worldSpawn25d(w25, "player", 1, -1.0, 0.0, 0.8, 0.0, Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 0.7, 0.7))), true, 100.0);
+    let _ = worldSpawn25d(w25, "pillar", 1, 2.0, 1.0, 1.5, 0.0, Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 0.8, 0.8))), true, 100.0);
+    let f25 = renderWorldToPng(w25, c25, defaultLighting2d(), 96, 54, "25d");
+    check("view.25d.valid_png", isValidPngBytes(f25.png) && f25.drawCount == 2);
+
+    // 3D Offscreen Render (Box + Sphere + Capsule + ground tiles + lighting + fog)
+    let w3 = worldNew(222);
+    let _ = worldSpawn3d(w3, "player", vec3(-1.8, 1.0, 0.5), quatIdentity(), vec3One(), Some(ColCapsule(capsule(vec3(0.0, -0.5, 0.0), vec3(0.0, 0.5, 0.0), 0.45))), true, 100.0);
+    let _ = worldSpawn3d(w3, "orb", vec3(0.0, 1.6, 0.0), quatIdentity(), vec3One(), Some(ColSphere(sphere(vec3Zero(), 0.6))), false, 100.0);
+    let _ = worldSpawn3d(w3, "crate", vec3(2.0, 0.6, -0.5), quatIdentity(), vec3One(), Some(ColAabb3(aabb3FromCenterHalf(vec3Zero(), vec3(0.6, 0.6, 0.6)))), true, 100.0);
+    let f3a = renderWorldToPng(w3, c3, defaultLighting3d(), 96, 54, "3d");
+    let f3b = renderWorldToPng(w3, c3, defaultLighting3d(), 96, 54, "3d");
+    check("view.3d.valid_png", isValidPngBytes(f3a.png) && f3a.drawCount > 50);
+    check("view.3d.deterministic_hash", f3a.frameHash == f3b.frameHash);
+    let scene3 = syncRenderScene(w3, "3d");
+    check("view.3d.scene_sync_count", vecLen(scene3.items) == 3)
+}
+
+def testAudioBusAndFeel(): Void = {
+    // Verified kernels
+    check("audio.clamp_milli", audioClampMilli(-10, 0, 1000) == 0 && audioClampMilli(1500, 0, 1000) == 1000);
+    check("audio.voice_allowed", audioVoiceAllowed(3, 16) && !audioVoiceAllowed(16, 16));
+    check("audio.mix_gain_muted", audioMixGainMilli(1000, 1000, 1000, true) == 0);
+    check("audio.mix_gain_exact", audioMixGainMilli(1000, 500, 500, false) == 250);
+    check("audio.clip_detect", audioIsClippingMilli(1200, 1000) && !audioIsClippingMilli(950, 1000));
+    check("audio.spatial_atten", approxEq(audioSpatialAtten(vec3Zero(), vec3(10.0, 0.0, 0.0), 20.0), 0.5, 1.0e-5) && audioSpatialAtten(vec3Zero(), vec3(30.0, 0.0, 0.0), 20.0) == 0.0);
+    check("audio.stereo_pan", approxEq(audioStereoPan(vec3Zero(), vec3(-10.0, 0.0, 0.0), 20.0), -0.5, 1.0e-5));
+
+    // Healthy SFX trigger & trace
+    let bus = audioBusNew(
+        AudioBusConfig { ..defaultAudioBusConfig(), knownClips: ["jump", "hit", "step"] },
+        headlessAudioHost()
+    );
+    let ev1 = audioBusPlay(bus, 1, "jump", 0.6, 1.0, vec3(0.0, 0.0, 0.0), true);
+    let flushed = audioBusFlush(bus);
+    let repOk = audioBusFeelReport(bus);
+    check("audio.healthy_play", !ev1.dropped && flushed == 1 && repOk.healthy && repOk.emittedCount == 1);
+
+    // Blind feel detection: missing clip, voice-cap drop, clipping, muted bus
+    let evMiss = audioBusPlay(bus, 2, "unknown_sfx", 0.5, 1.0, vec3Zero(), false);
+    check("audio.detect_missing_clip", evMiss.dropped && strContains(evMiss.dropReason, "missing_clip"));
+    let evLoud1 = audioBusPlay(bus, 2, "hit", 1.2, 1.0, vec3Zero(), false);
+    let evLoud2 = audioBusPlay(bus, 2, "hit", 1.2, 1.0, vec3Zero(), false);
+    let _ = audioBusFlush(bus);
+    let repClip = audioBusFeelReport(bus);
+    check("audio.detect_clipping", !evLoud1.dropped && !evLoud2.dropped && repClip.clippedCount >= 1 && !repClip.healthy);
+
+    let tinyBus = audioBusNew(AudioBusConfig { ..defaultAudioBusConfig(), maxVoices: 1 }, headlessAudioHost());
+    let _ = audioBusPlay(tinyBus, 1, "step", 0.4, 1.0, vec3Zero(), false);
+    let evDrop = audioBusPlay(tinyBus, 1, "step", 0.4, 1.0, vec3Zero(), false);
+    check("audio.detect_voice_drop", evDrop.dropped && strContains(evDrop.dropReason, "voice_cap"));
+    audioBusSetMuted(tinyBus, true);
+    let evMute = audioBusPlay(tinyBus, 2, "step", 0.4, 1.0, vec3Zero(), false);
+    check("audio.detect_muted", evMute.dropped && strContains(evMute.dropReason, "bus_muted") && !audioBusFeelReport(tinyBus).healthy);
+    check("audio.trace_recorded", listLen(audioBusTrace(tinyBus)) == 3)
+}
+
+def testArgusHttpAndMcpServer(): Void = {
+    check("server.clamp_dim", clampHttpFrameDim(0, 480, 1920) == 480 && clampHttpFrameDim(99999, 480, 1920) == 1920);
+    check("server.cl_allowed", contentLengthAllowed(1024, 65536) && !contentLengthAllowed(999999, 65536) && !contentLengthAllowed(-1, 65536));
+
+    let (w, _, _) = build2dArenaWorld(777);
+    let cam = camera2d(0.0, 0.0, 16.0, 9.0);
+    let lighting = defaultLighting2d();
+    let bus = audioBusNew(defaultAudioBusConfig(), headlessAudioHost());
+    let hooks = ArgusHooks {
+        renderFrame: (world, rw, rh) -> {
+            let f = renderWorldToPng(world, cam, lighting, rw, rh, "2d");
+            Ok(ArgusFrameData {
+                width: f.width,
+                height: f.height,
+                pngBytes: f.png,
+                pngBase64: renderedFramePngBase64(f),
+                frameHash: f.frameHash,
+                drawCount: f.drawCount,
+            })
+        },
+        audioFeel: () -> Some(audioBusFeelReport(bus)),
+        onStep: (rep) -> {
+            let _ = audioBusPlay(bus, rep.endTick, "step", 0.3, 1.0, vec3Zero(), false);
+            let _ = audioBusFlush(bus);
+            ()
+        },
+    };
+
+    // HTTP routes: /step -> /entities -> /input -> /feel -> /frame.png -> 404
+    let (rStep, stop1) = handleHttpRequest(w, hooks, HttpRequest { method: "POST", path: "/step", query: "", contentLength: 11, body: "{\"ticks\":3}" }, 128, 72);
+    check("server.http_step", rStep.statusCode == 200 && !stop1 && strContains(std.bytes.bytesToString(rStep.bodyBytes), "\"end_tick\":3"));
+
+    let (rEnt, _) = handleHttpRequest(w, hooks, HttpRequest { method: "GET", path: "/entities", query: "", contentLength: 0, body: "" }, 128, 72);
+    check("server.http_entities", rEnt.statusCode == 200 && strContains(std.bytes.bytesToString(rEnt.bodyBytes), "\"player\""));
+
+    let (rInp, _) = handleHttpRequest(w, hooks, HttpRequest { method: "GET", path: "/input", query: "", contentLength: 0, body: "" }, 128, 72);
+    check("server.http_input", rInp.statusCode == 200 && strContains(std.bytes.bytesToString(rInp.bodyBytes), "\"trace_count\""));
+
+    let (rFeel, _) = handleHttpRequest(w, hooks, HttpRequest { method: "GET", path: "/feel", query: "", contentLength: 0, body: "" }, 128, 72);
+    let feelJson = std.bytes.bytesToString(rFeel.bodyBytes);
+    check("server.http_feel_with_audio", rFeel.statusCode == 200 && strContains(feelJson, "\"audio\"") && strContains(feelJson, "\"emitted\":1"));
+
+    let (rPng, _) = handleHttpRequest(w, hooks, HttpRequest { method: "GET", path: "/frame.png", query: "width=96&height=54", contentLength: 0, body: "" }, 128, 72);
+    check("server.http_frame_png", rPng.statusCode == 200 && rPng.contentType == "image/png" && isValidPngBytes(rPng.bodyBytes));
+
+    let (r404, _) = handleHttpRequest(w, hooks, HttpRequest { method: "GET", path: "/nope", query: "", contentLength: 0, body: "" }, 128, 72);
+    check("server.http_404", r404.statusCode == 404);
+
+    // MCP JSON-RPC 2.0 protocol messages
+    match handleMcpMessage(w, hooks, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}") {
+        Some(s) -> check("server.mcp_initialize", strContains(s, "orrery-argus") && strContains(s, "2024-11-05")),
+        None -> check("server.mcp_initialize", false),
+    };
+    check("server.mcp_notification_silent", match handleMcpMessage(w, hooks, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") { None -> true, Some(_) -> false });
+    match handleMcpMessage(w, hooks, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}") {
+        Some(s) -> check("server.mcp_tools_list", strContains(s, "inspect.frame") && strContains(s, "critic.feel")),
+        None -> check("server.mcp_tools_list", false),
+    };
+    match handleMcpMessage(w, hooks, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect.frame\",\"arguments\":{\"width\":64,\"height\":36,\"include_base64\":true}}}") {
+        Some(s) -> check("server.mcp_call_frame", strContains(s, "iVBORw0KGgo") && strContains(s, "frame_hash")),
+        None -> check("server.mcp_call_frame", false),
+    }
+}
+
 pub def main(): Void = {
     testMathAndScrub();
     testRngDeterminism();
@@ -539,6 +762,9 @@ pub def main(): Void = {
     testScenario3dAndFeel();
     testParallel16Determinism();
     testArgusJsonMcpAndLlmsTxt();
+    testViewPngCameraAndRender();
+    testAudioBusAndFeel();
+    testArgusHttpAndMcpServer();
     let passed = @gPassed;
     let failed = @gFailed;
     printLn("orrery.sdr spec: " + intToStr(passed) + " passed, " + intToStr(failed) + " failed (MCP schema ~" + intToStr(argusMcpTokenEstimate()) + " tokens)");

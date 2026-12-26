@@ -71,6 +71,43 @@ pub data FeelReport {
     healthy: Bool,
 } : Eq
 
+/// Optional audio feel snapshot injected from Layer 3 (`orrery.view.audio`).
+pub data AudioFeelReport {
+    backend: String,
+    emittedCount: Int,
+    droppedCount: Int,
+    clippedCount: Int,
+    missingClipCount: Int,
+    silentTicks: Int,
+    peakLevel: Float,
+    muted: Bool,
+    healthy: Bool,
+} : Eq
+
+/// Read-only offscreen frame payload returned by a Layer 3 render provider hook.
+pub data ArgusFrameData {
+    width: Int,
+    height: Int,
+    pngBytes: Bytes,
+    pngBase64: String,
+    frameHash: String,
+    drawCount: Int,
+}
+
+/// Inversion-of-control hooks allowing Layer 2 (`argus`) to expose `frame.png`
+/// and audio feel diagnostics without ever importing Layer 3 (`view`).
+pub data ArgusHooks {
+    renderFrame: (World, Int, Int) -> Result ArgusFrameData String,
+    audioFeel: () -> Option AudioFeelReport,
+    onStep: (StepReport) -> Void,
+}
+
+pub def emptyArgusHooks(): ArgusHooks = ArgusHooks {
+    renderFrame: (_, _, _) -> Err("no frame renderer attached"),
+    audioFeel: () -> None,
+    onStep: (_) -> (),
+}
+
 pub data StepReport {
     startTick: Int,
     endTick: Int,
@@ -682,9 +719,33 @@ pub def inputTraceToValue(tr: InputTraceEntry): Value =
     ])
 
 pub def feelReportToValue(f: FeelReport): Value =
+    feelReportWithAudioToValue(f, None)
+
+pub def audioFeelReportToValue(a: AudioFeelReport): Value =
+    VObj([
+        "backend" := a.backend,
+        "emitted" := a.emittedCount,
+        "dropped" := a.droppedCount,
+        "clipped" := a.clippedCount,
+        "missing_clips" := a.missingClipCount,
+        "silent_ticks" := a.silentTicks,
+        "peak_level" := a.peakLevel,
+        "muted" := a.muted,
+        "healthy" := a.healthy,
+    ])
+
+pub def feelReportWithAudioToValue(f: FeelReport, audio: Option AudioFeelReport): Value = {
+    let overallHealthy = match audio {
+        Some(a) -> f.healthy && a.healthy,
+        None -> f.healthy,
+    };
+    let audioVal = match audio {
+        Some(a) -> audioFeelReportToValue(a),
+        None -> VNull,
+    };
     VObj([
         "tick" := f.tick,
-        "healthy" := f.healthy,
+        "healthy" := overallHealthy,
         "nonfinite_scrubbed" := f.nonfiniteScrubbed,
         "unrouted_inputs" := f.unroutedInputs,
         "ui_intercepted_inputs" := f.uiInterceptedInputs,
@@ -701,7 +762,9 @@ pub def feelReportToValue(f: FeelReport): Value =
             "tag" := o.tag,
             "pos" := vec3ToValue(o.pos),
         ]))),
+        "audio" := audioVal,
     ])
+}
 
 pub def stepReportToValue(r: StepReport): Value =
     VObj([
@@ -826,6 +889,16 @@ pub def argusMcpTools(): List McpTool = [
         params: [],
     },
     McpTool {
+        toolset: "inspect",
+        name: "inspect.frame",
+        desc: "Capture headless offscreen PNG frame (metadata, frame_hash, optional base64).",
+        params: [
+            McpParam { name: "width", kind: "integer", required: false, desc: "Frame width (default 320)" },
+            McpParam { name: "height", kind: "integer", required: false, desc: "Frame height (default 180)" },
+            McpParam { name: "include_base64", kind: "boolean", required: false, desc: "Include PNG base64" },
+        ],
+    },
+    McpTool {
         toolset: "critic",
         name: "critic.feel",
         desc: "Run blind feel probe: solid clip anomalies, OOB entities, NaN scrubs, input drops.",
@@ -899,6 +972,16 @@ pub def argusMcpTokenEstimate(): Int = {
 
 /// Dispatch an Argus MCP tool call directly against `w` using pure-Sidra JSON I/O.
 pub def argusDispatchMcpTool(w: World, toolName: String, argsJson: String): Result String String =
+    argusDispatchMcpToolWithHooks(w, toolName, argsJson, emptyArgusHooks())
+
+/// Dispatch an Argus MCP tool call with Layer 3 inversion-of-control hooks
+/// (enabling `inspect.frame` and audio feel probes without upward DAG imports).
+pub def argusDispatchMcpToolWithHooks(
+    w: World,
+    toolName: String,
+    argsJson: String,
+    hooks: ArgusHooks
+): Result String String =
     match parseJson(argsJson) {
         Err(e) -> Err("invalid args json: " + e),
         Ok(args) -> {
@@ -909,6 +992,7 @@ pub def argusDispatchMcpTool(w: World, toolName: String, argsJson: String): Resu
                     None -> Nil,
                 };
                 let rep = argusStep(w, n, frames);
+                (hooks.onStep)(rep);
                 Ok(valueToJson(stepReportToValue(rep)))
             } else if (toolName == "inspect.entities") {
                 let ents = argusGetEntities(w);
@@ -918,8 +1002,26 @@ pub def argusDispatchMcpTool(w: World, toolName: String, argsJson: String): Resu
                 Ok(valueToJson(VArr(listMap(tr, inputTraceToValue))))
             } else if (toolName == "inspect.digest") {
                 Ok(valueToJson(digestToValue(worldDigest(w))))
+            } else if (toolName == "inspect.frame") {
+                let width = valAsInt(objField(args, "width"), 320);
+                let height = valAsInt(objField(args, "height"), 180);
+                let incB64 = valAsBool(objField(args, "include_base64"), false);
+                match (hooks.renderFrame)(w, width, height) {
+                    Err(msg) -> Err(msg),
+                    Ok(frame) -> {
+                        let b64Val = if (incB64) VStr(frame.pngBase64) else VNull;
+                        Ok(valueToJson(VObj([
+                            "width" := frame.width,
+                            "height" := frame.height,
+                            "bytes" := bytesLen(frame.pngBytes),
+                            "frame_hash" := frame.frameHash,
+                            "draw_count" := frame.drawCount,
+                            "png_base64" := b64Val,
+                        ])))
+                    },
+                }
             } else if (toolName == "critic.feel") {
-                Ok(valueToJson(feelReportToValue(argusGetFeelReport(w))))
+                Ok(valueToJson(feelReportWithAudioToValue(argusGetFeelReport(w), (hooks.audioFeel)())))
             } else {
                 Err("unknown argus tool: " + toolName)
             }

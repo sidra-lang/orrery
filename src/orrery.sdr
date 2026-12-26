@@ -1,5 +1,5 @@
 // `orrery` — Pure-Sidra 2D + 2.5D + 3D AI-Native Deterministic Game Engine.
-// Public facade module re-exporting Layer 1 (`sim`) and Layer 2 (`argus`).
+// Public facade module re-exporting Layer 1 (`sim`), Layer 2 (`argus`), and Layer 3 (`view`).
 
 pub use orrery.sim.math.{
     Vec2, Vec3, Quat, Transform, ScrubVec3, ScrubQuat, ScrubTransform,
@@ -65,20 +65,63 @@ pub use orrery.sim.world.{
 }
 
 pub use orrery.argus.introspect.{
-    EntityInfo, ClipAnomaly, OobAnomaly, FeelReport, StepReport,
+    EntityInfo, ClipAnomaly, OobAnomaly, FeelReport, AudioFeelReport, StepReport,
+    ArgusFrameData, ArgusHooks, emptyArgusHooks,
     McpParam, McpTool, estimateTokensFromChars,
     argusGetEntities, argusGetInputTrace, argusGetFeelReport,
     argusStep, argusDiffReplays,
     valueToJson, parseJson,
     entityIdToValue, digestToValue, entityInfoToValue,
-    inputTraceToValue, feelReportToValue, stepReportToValue,
-    replayDivergenceToValue, decodeInputFrames,
+    inputTraceToValue, audioFeelReportToValue, feelReportToValue, feelReportWithAudioToValue,
+    stepReportToValue, replayDivergenceToValue, decodeInputFrames,
     argusMcpTools, argusMcpToolsetTools, argusMcpSchemaValue,
-    argusMcpSchemaJson, argusMcpTokenEstimate, argusDispatchMcpTool,
+    argusMcpSchemaJson, argusMcpTokenEstimate, argusDispatchMcpTool, argusDispatchMcpToolWithHooks,
     generateLlmsTxt
 }
 
 pub use orrery.argus.runner.{
     RunSummary, BatchDeterminismReport, clampConcurrency,
     runParallelInstances, verifyDeterminismParallel, runParallelSeeds
+}
+
+pub use orrery.argus.server.{
+    clampHttpFrameDim, contentLengthAllowed,
+    HttpRequest, HttpResponse, handleMcpMessage, runMcpStdioServer,
+    handleHttpRequest, serveArgusHttp
+}
+
+pub use orrery.view.png.{
+    clampByte, pixelOffsetRgba, zlibStoredBlockLen, blendChannel8,
+    floatToByte, encodeRgbaPng, encodeBase64
+}
+
+pub use orrery.view.camera.{
+    clampViewportDim, clampPixelCoord, depthTestPass, fogFactorLinear,
+    ndcToScreenX, ndcToScreenY,
+    ColorRgb, rgb, rgbLerp, DirectionalLight, AmbientLight, FogParams, SceneLighting,
+    defaultLighting2d, defaultLighting3d, shadeSurface,
+    CameraMode, CamOrtho2D, CamOblique25D, CamPerspective3D, Camera, ProjectedPoint, CameraBasis,
+    camera2d, camera25d, camera3d, cameraBasis, cameraProjectPoint,
+    Mat4, cameraViewMatrix, cameraProjMatrix,
+    BoneDef, Skeleton, AnimKeyframe, AnimationClip, AnimSample,
+    emptySkeleton, skeletonBoneCount, staticClip, animSampleClip
+}
+
+pub use orrery.view.audio.{
+    audioClampMilli, audioVoiceAllowed, audioMixGainMilli, audioIsClippingMilli,
+    audioSpatialAtten, audioStereoPan,
+    AudioEvent, AudioBusConfig, defaultAudioBusConfig,
+    AudioHost, headlessAudioHost, AudioBus,
+    audioBusNew, audioBusConfig, audioBusBackend, audioBusTrace,
+    audioBusSetListener, audioBusSetMuted, audioBusSetMaster,
+    audioBusPlay, audioBusFlush, audioBusStopAll, audioBusFeelReport
+}
+
+pub use orrery.view.viewport.{
+    edgeInsideTri, clampSpanBound,
+    Tri3, Mesh3, meshBox, meshSphere, meshCapsule, meshPlane,
+    DrawKind, DrawSpriteRect, DrawSpriteCircle, DrawMeshBox, DrawMeshSphere, DrawMeshCapsule, DrawMeshPlane,
+    RenderItem, RenderScene, RenderedFrame,
+    syncRenderScene, computeFrameHash, renderSceneToPng, renderWorldToPng,
+    renderedFramePngBase64, gpuBackendCompatSummary
 }

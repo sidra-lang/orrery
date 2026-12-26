@@ -1,0 +1,514 @@
+// Live Argus Loopback HTTP/1.1 Query API & Stdio MCP JSON-RPC 2.0 Server (`orrery.argus.server`).
+// Layer 2 (argus): NEVER imports `orrery.view.*`, `three`, or `carafe`.
+// Layer 3 render/audio capabilities are injected via `ArgusHooks` (Inversion of Control).
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.list.{listLen, listMap}
+use std.bytes.{
+    Bytes, bytesNew, bytesZeroed, bytesLen, bytesPushStr, bytesPushBytes, bytesPushSlice,
+    bytesSliceToString
+}
+use std.str.{
+    intToStr, parseInt, strTrim, strStartsWith, strIndexOfByte, strSplitChar
+}
+use std.codec.{Value, VNull, VBool, VInt, VStr, VArr, VObj, (:=)}
+use sys.net.{
+    TcpListener, TcpStream,
+    tcpListen, tcpLocalPort, tcpAccept, tcpCloseListener, tcpClose,
+    tcpReadBytes, tcpWriteBytes, tcpSetReadTimeout, tcpSetNoDelay
+}
+use sys.io.{readLine, eprintLn}
+use orrery.sim.world.{World, worldTick, worldAliveCount, worldModal, worldMenu, worldDigest}
+use orrery.argus.introspect.{
+    ArgusHooks, ArgusFrameData,
+    argusGetEntities, argusGetInputTrace, argusGetFeelReport, argusStep,
+    valueToJson, parseJson,
+    entityInfoToValue, inputTraceToValue, feelReportWithAudioToValue,
+    stepReportToValue, digestToValue, decodeInputFrames,
+    argusMcpSchemaValue, argusDispatchMcpToolWithHooks
+}
+
+// ============================================================================
+// Verified HTTP Security & Framing Boundary Kernels
+// ============================================================================
+
+/// Clamp requested HTTP `frame.png` dimensions into `[16, maxDim]` (prevents OOM).
+pub verified def clampHttpFrameDim(reqDim: Int, defaultDim: Int, maxDim: Int): Int
+    requires defaultDim >= 16 && defaultDim <= maxDim && maxDim <= 2048
+    ensures r -> r >= 16 && r <= maxDim
+= if (reqDim <= 0) {
+    defaultDim
+  } else if (reqDim < 16) {
+    16
+  } else if (reqDim > maxDim) {
+    maxDim
+  } else {
+    reqDim
+  }
+
+/// Verified Content-Length admission gate (`0 <= len <= maxBody`).
+pub verified def contentLengthAllowed(len: Int, maxBody: Int): Bool
+    requires maxBody >= 0 && maxBody <= 16777216
+    ensures r -> r <==> (len >= 0 && len <= maxBody)
+= len >= 0 && len <= maxBody
+
+// ============================================================================
+// JSON Field Helpers
+// ============================================================================
+
+def objField(v: Value, key: String): Option Value = match v {
+    VObj(fields) -> {
+        let cur = cell fields;
+        let out: Cell (Option Value) = cell None;
+        while (true) {
+            match @cur {
+                Nil -> break,
+                Cons((k, val), rest) -> {
+                    if (k == key) { out <- Some(val); break };
+                    cur <- rest
+                },
+            }
+        };
+        @out
+    },
+    _ -> None,
+}
+
+def asInt(v: Option Value, fallback: Int): Int = match v {
+    Some(VInt(n)) -> n,
+    _ -> fallback,
+}
+
+def asStr(v: Option Value, fallback: String): String = match v {
+    Some(VStr(s)) -> s,
+    _ -> fallback,
+}
+
+// ============================================================================
+// Pure-Sidra HTTP Request Parsing & Response Encoding
+// ============================================================================
+
+pub data HttpRequest {
+    method: String,
+    path: String,
+    query: String,
+    contentLength: Int,
+    body: String,
+} : Eq
+
+pub data HttpResponse {
+    statusCode: Int,
+    statusText: String,
+    contentType: String,
+    extraHeaders: String,
+    bodyBytes: Bytes,
+}
+
+def httpJsonResp(status: Int, text: String, json: String): HttpResponse = {
+    let b = bytesNew();
+    bytesPushStr(b, json);
+    HttpResponse {
+        statusCode: status,
+        statusText: text,
+        contentType: "application/json; charset=utf-8",
+        extraHeaders: "",
+        bodyBytes: b,
+    }
+}
+
+def httpPngResp(frame: ArgusFrameData): HttpResponse =
+    HttpResponse {
+        statusCode: 200,
+        statusText: "OK",
+        contentType: "image/png",
+        extraHeaders: "X-Orrery-Frame-Hash: " + frame.frameHash + "\r\nX-Orrery-Draw-Count: " + intToStr(frame.drawCount) + "\r\n",
+        bodyBytes: frame.pngBytes,
+    }
+
+def encodeHttpResponse(resp: HttpResponse): Bytes = {
+    let out = bytesNew();
+    bytesPushStr(out, "HTTP/1.1 " + intToStr(resp.statusCode) + " " + resp.statusText + "\r\n");
+    bytesPushStr(out, "Content-Type: " + resp.contentType + "\r\n");
+    bytesPushStr(out, "Content-Length: " + intToStr(bytesLen(resp.bodyBytes)) + "\r\n");
+    bytesPushStr(out, "Access-Control-Allow-Origin: *\r\n");
+    bytesPushStr(out, "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
+    bytesPushStr(out, "Access-Control-Allow-Headers: Content-Type\r\n");
+    if (strLen(resp.extraHeaders) > 0) bytesPushStr(out, resp.extraHeaders);
+    bytesPushStr(out, "Connection: close\r\n\r\n");
+    bytesPushBytes(out, resp.bodyBytes);
+    out
+}
+
+def findHeaderEnd(raw: String): Int = {
+    let n = strLen(raw);
+    let i = cell 0;
+    let found = cell -1;
+    while (@i + 3 < n) {
+        if (strByteAt(raw, @i) == 13 && strByteAt(raw, @i + 1) == 10
+            && strByteAt(raw, @i + 2) == 13 && strByteAt(raw, @i + 3) == 10) {
+            found <- @i;
+            break
+        };
+        i <- @i + 1
+    };
+    @found
+}
+
+def parseQueryParamInt(query: String, key: String, fallback: Int): Int = {
+    let parts = strSplitChar(query, '&');
+    let cur = cell parts;
+    let out = cell fallback;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(kv, rest) -> {
+                cur <- rest;
+                match strIndexOfByte(kv, 61, 0) { // '='
+                    Some(eqPos) -> {
+                        let k = strSlice(kv, 0, eqPos);
+                        if (k == key) {
+                            let valStr = strSlice(kv, eqPos + 1, strLen(kv));
+                            match parseInt(strTrim(valStr)) {
+                                Ok(v) -> { out <- v; break },
+                                Err(_) -> (),
+                            }
+                        }
+                    },
+                    None -> (),
+                }
+            },
+        }
+    };
+    @out
+}
+
+def parseHttpHeader(headerText: String): (String, String, String, Int) = {
+    let lines = strSplitChar(headerText, '\n');
+    let reqLine = match lines {
+        Cons(first, _) -> strTrim(first),
+        Nil -> "",
+    };
+    let parts = strSplitChar(reqLine, ' ');
+    let method = match parts {
+        Cons(m, _) -> m,
+        Nil -> "GET",
+    };
+    let target = match parts {
+        Cons(_, Cons(t, _)) -> t,
+        _ -> "/",
+    };
+    let (path, query) = match strIndexOfByte(target, 63, 0) { // '?'
+        Some(qp) -> (strSlice(target, 0, qp), strSlice(target, qp + 1, strLen(target))),
+        None -> (target, ""),
+    };
+    let contentLen = cell 0;
+    let cur = cell lines;
+    while (true) {
+        match @cur {
+            Nil -> break,
+            Cons(line, rest) -> {
+                cur <- rest;
+                let tl = strTrim(line);
+                if (strStartsWith(tl, "Content-Length:") || strStartsWith(tl, "content-length:")) {
+                    let vStr = strTrim(strSlice(tl, 15, strLen(tl)));
+                    match parseInt(vStr) {
+                        Ok(n) -> contentLen <- n,
+                        Err(_) -> (),
+                    }
+                }
+            },
+        }
+    };
+    (method, path, query, @contentLen)
+}
+
+def readHttpRequest(stream: TcpStream, maxBody: Int): Result HttpRequest String = {
+    let _ = tcpSetReadTimeout(stream, 5000);
+    let buf = bytesNew();
+    let scratch = bytesZeroed(4096);
+    let headerEnd = cell -1;
+    let rawStr = cell "";
+    let readErr: Cell (Option String) = cell None;
+    while (@headerEnd < 0 && bytesLen(buf) < 65536) {
+        match tcpReadBytes(stream, scratch, 4096) {
+            Err(e) -> { readErr <- Some(e); break },
+            Ok(0) -> break,
+            Ok(n) -> {
+                bytesPushSlice(buf, scratch, 0, n);
+                rawStr <- bytesSliceToString(buf, 0, bytesLen(buf));
+                headerEnd <- findHeaderEnd(@rawStr)
+            },
+        }
+    };
+    match @readErr {
+        Some(e) -> Err(e),
+        None -> if (@headerEnd < 0) {
+            Err("incomplete http headers")
+        } else {
+            let hdrPart = strSlice(@rawStr, 0, @headerEnd);
+            let (method, path, query, cl) = parseHttpHeader(hdrPart);
+            if (!contentLengthAllowed(cl, maxBody)) {
+                Err("content-length out of allowed bounds")
+            } else {
+                let bodyStart = @headerEnd + 4;
+                let curBodyLen = bytesLen(buf) - bodyStart;
+                let need = cl - curBodyLen;
+                let rem = cell need;
+                while (@rem > 0) {
+                    let toRead = if (@rem > 4096) 4096 else @rem;
+                    match tcpReadBytes(stream, scratch, toRead) {
+                        Err(e) -> { readErr <- Some(e); break },
+                        Ok(0) -> break,
+                        Ok(n) -> {
+                            bytesPushSlice(buf, scratch, 0, n);
+                            rem <- @rem - n
+                        },
+                    }
+                };
+                match @readErr {
+                    Some(e) -> Err(e),
+                    None -> {
+                        let total = bytesLen(buf);
+                        let actualEnd = if (bodyStart + cl <= total) bodyStart + cl else total;
+                        let body = if (actualEnd > bodyStart) bytesSliceToString(buf, bodyStart, actualEnd - bodyStart) else "";
+                        Ok(HttpRequest {
+                            method: method,
+                            path: path,
+                            query: query,
+                            contentLength: cl,
+                            body: body,
+                        })
+                    },
+                }
+            }
+        },
+    }
+}
+
+// ============================================================================
+// Pure-Sidra MCP JSON-RPC 2.0 Dispatcher (Shared by Stdio & HTTP `/mcp`)
+// ============================================================================
+
+def jsonRpcOk(idVal: Value, resultVal: Value): String =
+    valueToJson(VObj([
+        "jsonrpc" := "2.0",
+        "id" := idVal,
+        "result" := resultVal,
+    ]))
+
+def jsonRpcErr(idVal: Value, code: Int, message: String): String =
+    valueToJson(VObj([
+        "jsonrpc" := "2.0",
+        "id" := idVal,
+        "error" := VObj(["code" := code, "message" := message]),
+    ]))
+
+/// Handle one JSON-RPC 2.0 MCP message; returns `None` for notifications.
+pub def handleMcpMessage(w: World, hooks: ArgusHooks, rawLine: String): Option String =
+    match parseJson(rawLine) {
+        Err(e) -> Some(jsonRpcErr(VNull, -32700, "parse error: " + e)),
+        Ok(msg) -> {
+            let method = asStr(objField(msg, "method"), "");
+            let idOpt = objField(msg, "id");
+            let idVal = match idOpt { Some(v) -> v, None -> VNull };
+            let isNotif = match idOpt { None -> true, Some(VNull) -> true, _ -> false };
+            if (method == "notifications/initialized" || (isNotif && strStartsWith(method, "notifications/"))) {
+                None
+            } else if (method == "initialize") {
+                Some(jsonRpcOk(idVal, VObj([
+                    "protocolVersion" := "2024-11-05",
+                    "capabilities" := VObj(["tools" := VObj(Nil)]),
+                    "serverInfo" := VObj([
+                        "name" := "orrery-argus",
+                        "version" := "0.2.0",
+                    ]),
+                ])))
+            } else if (method == "ping") {
+                Some(jsonRpcOk(idVal, VObj(Nil)))
+            } else if (method == "tools/list") {
+                Some(jsonRpcOk(idVal, argusMcpSchemaValue()))
+            } else if (method == "tools/call") {
+                let params = match objField(msg, "params") { Some(p) -> p, None -> VObj(Nil) };
+                let toolName = asStr(objField(params, "name"), "");
+                let argsJson = match objField(params, "arguments") {
+                    Some(av) -> valueToJson(av),
+                    None -> "{}",
+                };
+                match argusDispatchMcpToolWithHooks(w, toolName, argsJson, hooks) {
+                    Ok(payloadJson) ->
+                        Some(jsonRpcOk(idVal, VObj([
+                            "content" := VArr([VObj(["type" := "text", "text" := payloadJson])]),
+                            "isError" := false,
+                        ]))),
+                    Err(errMsg) ->
+                        Some(jsonRpcOk(idVal, VObj([
+                            "content" := VArr([VObj(["type" := "text", "text" := errMsg])]),
+                            "isError" := true,
+                        ]))),
+                }
+            } else {
+                Some(jsonRpcErr(idVal, -32601, "method not found: " + method))
+            }
+        },
+    }
+
+/// Run the live stdio JSON-RPC 2.0 MCP server loop (clean stdout protocol only).
+pub def runMcpStdioServer(w: World, hooks: ArgusHooks): Void = {
+    while (true) {
+        match readLine() {
+            None -> break,
+            Some(raw) -> {
+                let trimmed = strTrim(raw);
+                if (strLen(trimmed) > 0) {
+                    match handleMcpMessage(w, hooks, trimmed) {
+                        Some(reply) -> printLn(reply),
+                        None -> (),
+                    }
+                }
+            },
+        }
+    }
+}
+
+// ============================================================================
+// HTTP Route Dispatcher & Server Loop
+// ============================================================================
+
+/// Route a parsed HTTP request against `w` and `hooks`.
+/// Returns `(response, shouldStop)`.
+pub def handleHttpRequest(
+    w: World,
+    hooks: ArgusHooks,
+    req: HttpRequest,
+    defaultWidth: Int,
+    defaultHeight: Int
+): (HttpResponse, Bool) = {
+    let safeDefW = clampHttpFrameDim(defaultWidth, 480, 1920);
+    let safeDefH = clampHttpFrameDim(defaultHeight, 270, 1080);
+    if (req.method == "OPTIONS") {
+        (HttpResponse {
+            statusCode: 204,
+            statusText: "No Content",
+            contentType: "text/plain",
+            extraHeaders: "",
+            bodyBytes: bytesNew(),
+        }, false)
+    } else if (req.method == "GET" && (req.path == "/health" || req.path == "/")) {
+        let json = valueToJson(VObj([
+            "ok" := true,
+            "engine" := "orrery-argus",
+            "version" := "0.2.0",
+            "tick" := worldTick(w),
+            "alive" := worldAliveCount(w),
+        ]));
+        (httpJsonResp(200, "OK", json), false)
+    } else if (req.method == "POST" && req.path == "/step") {
+        let body = if (strLen(strTrim(req.body)) == 0) "{}" else req.body;
+        match parseJson(body) {
+            Err(e) -> (httpJsonResp(400, "Bad Request", valueToJson(VObj(["error" := e]))), false),
+            Ok(val) -> {
+                let ticks = asInt(objField(val, "ticks"), 1);
+                let frames = match objField(val, "inputs") {
+                    Some(iv) -> decodeInputFrames(iv),
+                    None -> Nil,
+                };
+                let rep = argusStep(w, ticks, frames);
+                (hooks.onStep)(rep);
+                (httpJsonResp(200, "OK", valueToJson(stepReportToValue(rep))), false)
+            },
+        }
+    } else if (req.method == "GET" && req.path == "/entities") {
+        let ents = argusGetEntities(w);
+        (httpJsonResp(200, "OK", valueToJson(VArr(listMap(ents, entityInfoToValue)))), false)
+    } else if (req.method == "GET" && req.path == "/trace") {
+        let tr = argusGetInputTrace(w);
+        (httpJsonResp(200, "OK", valueToJson(VArr(listMap(tr, inputTraceToValue)))), false)
+    } else if (req.method == "GET" && req.path == "/input") {
+        let tr = argusGetInputTrace(w);
+        let modalVal = match worldModal(w) { Some(n) -> VStr(n), None -> VNull };
+        let menuVal = match worldMenu(w) { Some(n) -> VStr(n), None -> VNull };
+        let json = valueToJson(VObj([
+            "tick" := worldTick(w),
+            "modal" := modalVal,
+            "menu" := menuVal,
+            "trace_count" := listLen(tr),
+            "trace" := VArr(listMap(tr, inputTraceToValue)),
+        ]));
+        (httpJsonResp(200, "OK", json), false)
+    } else if (req.method == "GET" && req.path == "/feel") {
+        let json = valueToJson(feelReportWithAudioToValue(argusGetFeelReport(w), (hooks.audioFeel)()));
+        (httpJsonResp(200, "OK", json), false)
+    } else if (req.method == "GET" && req.path == "/digest") {
+        (httpJsonResp(200, "OK", valueToJson(digestToValue(worldDigest(w)))), false)
+    } else if (req.method == "GET" && req.path == "/frame.png") {
+        let reqW = parseQueryParamInt(req.query, "width", safeDefW);
+        let reqH = parseQueryParamInt(req.query, "height", safeDefH);
+        let width = clampHttpFrameDim(reqW, safeDefW, 1920);
+        let height = clampHttpFrameDim(reqH, safeDefH, 1080);
+        match (hooks.renderFrame)(w, width, height) {
+            Ok(frame) -> (httpPngResp(frame), false),
+            Err(msg) -> (httpJsonResp(500, "Internal Server Error", valueToJson(VObj(["error" := msg]))), false),
+        }
+    } else if (req.method == "POST" && req.path == "/mcp") {
+        match handleMcpMessage(w, hooks, req.body) {
+            Some(reply) -> (httpJsonResp(200, "OK", reply), false),
+            None -> (httpJsonResp(202, "Accepted", "{}"), false),
+        }
+    } else if (req.method == "POST" && req.path == "/shutdown") {
+        (httpJsonResp(200, "OK", "{\"ok\":true,\"stopping\":true}"), true)
+    } else {
+        (httpJsonResp(404, "Not Found", valueToJson(VObj(["error" := "route not found", "path" := req.path]))), false)
+    }
+}
+
+/// Bind and serve the loopback Argus HTTP/1.1 API on `host:port`.
+/// `maxRequests == 0` runs indefinitely until `POST /shutdown`.
+pub def serveArgusHttp(
+    host: String,
+    port: Int,
+    w: World,
+    hooks: ArgusHooks,
+    defaultWidth: Int,
+    defaultHeight: Int,
+    maxRequests: Int,
+    onReady: (Int) -> Void
+): Result Int String =
+    match tcpListen(host, port) {
+        Err(e) -> Err("failed to bind " + host + ":" + intToStr(port) + ": " + e),
+        Ok(listener) -> {
+            let actualPort = tcpLocalPort(listener);
+            onReady(actualPort);
+            let served = cell 0;
+            let stop = cell false;
+            while (!(@stop) && (maxRequests <= 0 || @served < maxRequests)) {
+                match tcpAccept(listener) {
+                    Err(e) -> {
+                        eprintLn("[argus.server] accept error: " + e);
+                        break
+                    },
+                    Ok(stream) -> {
+                        let _ = tcpSetNoDelay(stream, true);
+                        match readHttpRequest(stream, 1048576) {
+                            Err(e) -> {
+                                let resp = httpJsonResp(400, "Bad Request", valueToJson(VObj(["error" := e])));
+                                let raw = encodeHttpResponse(resp);
+                                let _ = tcpWriteBytes(stream, raw, bytesLen(raw));
+                                ()
+                            },
+                            Ok(req) -> {
+                                let (resp, wantStop) = handleHttpRequest(w, hooks, req, defaultWidth, defaultHeight);
+                                let raw = encodeHttpResponse(resp);
+                                let _ = tcpWriteBytes(stream, raw, bytesLen(raw));
+                                if (wantStop) stop <- true
+                            },
+                        };
+                        tcpClose(stream);
+                        served <- @served + 1
+                    },
+                }
+            };
+            tcpCloseListener(listener);
+            Ok(@served)
+        },
+    }

@@ -1,0 +1,239 @@
+// Pure-Sidra Valid PNG Encoder (`orrery.view.png`).
+// Layer 3 (view): zero FFI, zero external dependencies, deterministic RFC 2083 PNG
+// output from raw RGBA8 pixel buffers (works identically on macOS, Linux, and WasmGC).
+
+use std.bytes.{Bytes, bytesNew, bytesLen, bytesGet, bytesSet, bytesZeroed, bytesPushByte, bytesPushBytes}
+use std.vec.{Vec, vecNew, vecPush, vecAt, vecLen}
+use std.math.{isFinite}
+
+// ============================================================================
+// Verified Buffer & RFC 1951 Block Boundary Kernels
+// ============================================================================
+
+/// Clamp an integer color channel into `[0, 255]`.
+pub verified def clampByte(v: Int): Int
+    ensures r -> r >= 0 && r <= 255
+        && (v < 0 ==> r == 0)
+        && (v > 255 ==> r == 255)
+        && ((v >= 0 && v <= 255) ==> r == v)
+= if (v < 0) 0 else if (v > 255) 255 else v
+
+/// Verified RGBA8 byte offset for `(x, y)` in a `width x height` image.
+pub verified def pixelOffsetRgba(x: Int, y: Int, width: Int, height: Int): Int
+    requires width >= 1 && width <= 4096
+    requires height >= 1 && height <= 4096
+    requires x >= 0 && x < width
+    requires y >= 0 && y < height
+    ensures off -> off >= 0 && off + 4 <= width * height * 4
+= (y * width + x) * 4
+
+/// Verified RFC 1951 uncompressed (stored) deflate block length (`1..65535`).
+pub verified def zlibStoredBlockLen(remaining: Int): Int
+    requires remaining >= 1 && remaining <= 100000000
+    ensures n -> n >= 1 && n <= 65535 && n <= remaining
+= if (remaining > 65535) 65535 else remaining
+
+/// Verified linear alpha blend for a single 8-bit channel (`alpha` in `0..255`).
+pub verified def blendChannel8(dst: Int, src: Int, alpha: Int): Int
+    requires dst >= 0 && dst <= 255
+    requires src >= 0 && src <= 255
+    requires alpha >= 0 && alpha <= 255
+    ensures r -> r >= 0 && r <= 255
+= (src * alpha + dst * (255 - alpha) + 127) / 255
+
+/// Convert a normalized float `[0.0, 1.0]` to an 8-bit byte `0..255` (NaN/Inf -> 0).
+pub def floatToByte(v: Float): Int =
+    if (!isFinite(v)) {
+        0
+    } else if (v <= 0.0) {
+        0
+    } else if (v >= 1.0) {
+        255
+    } else {
+        clampByte(floatToInt(v * 255.0 + 0.5))
+    }
+
+// ============================================================================
+// Big-Endian Packing, IEEE CRC-32 & Adler-32
+// ============================================================================
+
+def pushBe16(buf: Bytes, v: Int): Void = {
+    bytesPushByte(buf, (v >>> 8) & 255);
+    bytesPushByte(buf, v & 255)
+}
+
+def pushLe16(buf: Bytes, v: Int): Void = {
+    bytesPushByte(buf, v & 255);
+    bytesPushByte(buf, (v >>> 8) & 255)
+}
+
+def pushBe32(buf: Bytes, v: Int): Void = {
+    bytesPushByte(buf, (v >>> 24) & 255);
+    bytesPushByte(buf, (v >>> 16) & 255);
+    bytesPushByte(buf, (v >>> 8) & 255);
+    bytesPushByte(buf, v & 255)
+}
+
+def buildCrcTable(): Vec Int = {
+    let tbl: Vec Int = vecNew();
+    let i = cell 0;
+    while (@i < 256) {
+        let c = cell @i;
+        let k = cell 0;
+        while (@k < 8) {
+            if ((@c & 1) != 0) {
+                c <- (@c >>> 1) ^ 3988292384 // 0xEDB88320
+            } else {
+                c <- @c >>> 1
+            };
+            k <- @k + 1
+        };
+        vecPush(tbl, @c & 4294967295);
+        i <- @i + 1
+    };
+    tbl
+}
+
+def crc32Chunk(tbl: Vec Int, typeTag: String, payload: Bytes): Int = {
+    let c = cell 4294967295; // 0xFFFFFFFF
+    let tLen = strLen(typeTag);
+    let ti = cell 0;
+    while (@ti < tLen) {
+        let b = strByteAt(typeTag, @ti) & 255;
+        let idx = (@c ^ b) & 255;
+        c <- ((@c >>> 8) ^ vecAt(tbl, idx)) & 4294967295;
+        ti <- @ti + 1
+    };
+    let dLen = bytesLen(payload);
+    let i = cell 0;
+    while (@i < dLen) {
+        let b = bytesGet(payload, @i) & 255;
+        let idx = (@c ^ b) & 255;
+        c <- ((@c >>> 8) ^ vecAt(tbl, idx)) & 4294967295;
+        i <- @i + 1
+    };
+    (@c ^ 4294967295) & 4294967295
+}
+
+def adler32(payload: Bytes): Int = {
+    let s1 = cell 1;
+    let s2 = cell 0;
+    let n = bytesLen(payload);
+    let i = cell 0;
+    while (@i < n) {
+        s1 <- (@s1 + (bytesGet(payload, @i) & 255)) % 65521;
+        s2 <- (@s2 + @s1) % 65521;
+        i <- @i + 1
+    };
+    ((@s2 << 16) | @s1) & 4294967295
+}
+
+def writePngChunk(out: Bytes, tbl: Vec Int, typeTag: String, payload: Bytes): Void = {
+    pushBe32(out, bytesLen(payload));
+    let i = cell 0;
+    while (@i < 4) {
+        bytesPushByte(out, strByteAt(typeTag, @i));
+        i <- @i + 1
+    };
+    bytesPushBytes(out, payload);
+    pushBe32(out, crc32Chunk(tbl, typeTag, payload))
+}
+
+// ============================================================================
+// Public PNG Encoding & Base64 Helper
+// ============================================================================
+
+/// Encode an `RGBA8` pixel buffer (`width * height * 4` bytes) into a valid RFC 2083 PNG.
+pub def encodeRgbaPng(rgba: Bytes, width: Int, height: Int): Bytes = {
+    let w = if (width < 1) 1 else if (width > 4096) 4096 else width;
+    let h = if (height < 1) 1 else if (height > 4096) 4096 else height;
+    let rowBytes = w * 4;
+    let rawLen = (rowBytes + 1) * h;
+
+    // Build filtered scanlines (filter type 0 = None for exact deterministic output).
+    let raw = bytesZeroed(rawLen);
+    let y = cell 0;
+    while (@y < h) {
+        let dstRow = @y * (rowBytes + 1);
+        bytesSet(raw, dstRow, 0);
+        let srcRow = @y * rowBytes;
+        let x = cell 0;
+        while (@x < rowBytes) {
+            let b = if (srcRow + @x < bytesLen(rgba)) bytesGet(rgba, srcRow + @x) else 0;
+            bytesSet(raw, dstRow + 1 + @x, clampByte(b));
+            x <- @x + 1
+        };
+        y <- @y + 1
+    };
+
+    // Wrap raw scanlines in zlib (CMF=0x78, FLG=0x01) + RFC 1951 stored deflate blocks.
+    let idat = bytesNew();
+    bytesPushByte(idat, 120); // 0x78: DEFLATE, 32K window
+    bytesPushByte(idat, 1);   // 0x01: FCHECK valid, no dict, fastest
+    let off = cell 0;
+    while (@off < rawLen) {
+        let rem = rawLen - @off;
+        let safeRem = if (rem > 100000000) 100000000 else rem;
+        let blockLen = zlibStoredBlockLen(safeRem);
+        let isFinal = (@off + blockLen) >= rawLen;
+        bytesPushByte(idat, if (isFinal) 1 else 0);
+        pushLe16(idat, blockLen);
+        pushLe16(idat, (blockLen ^ 65535) & 65535);
+        let j = cell 0;
+        while (@j < blockLen) {
+            bytesPushByte(idat, bytesGet(raw, @off + @j));
+            j <- @j + 1
+        };
+        off <- @off + blockLen
+    };
+    pushBe32(idat, adler32(raw));
+
+    // Emit PNG signature + IHDR + IDAT + IEND.
+    let tbl = buildCrcTable();
+    let out = bytesNew();
+    bytesPushByte(out, 137);
+    bytesPushByte(out, 80);  // 'P'
+    bytesPushByte(out, 78);  // 'N'
+    bytesPushByte(out, 71);  // 'G'
+    bytesPushByte(out, 13);  // '\r'
+    bytesPushByte(out, 10);  // '\n'
+    bytesPushByte(out, 26);  // EOF
+    bytesPushByte(out, 10);  // '\n'
+
+    let ihdr = bytesNew();
+    pushBe32(ihdr, w);
+    pushBe32(ihdr, h);
+    bytesPushByte(ihdr, 8);  // bit depth: 8
+    bytesPushByte(ihdr, 6);  // color type: 6 (RGBA)
+    bytesPushByte(ihdr, 0);  // compression: deflate
+    bytesPushByte(ihdr, 0);  // filter: standard
+    bytesPushByte(ihdr, 0);  // interlace: none
+    writePngChunk(out, tbl, "IHDR", ihdr);
+    writePngChunk(out, tbl, "IDAT", idat);
+    writePngChunk(out, tbl, "IEND", bytesNew());
+    out
+}
+
+/// Pure-Sidra RFC 4648 Base64 encoder for embedding PNG frames inside JSON/MCP replies.
+pub def encodeBase64(payload: Bytes): String = {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let n = bytesLen(payload);
+    let out = bytesNew();
+    let i = cell 0;
+    while (@i < n) {
+        let b0 = bytesGet(payload, @i);
+        let has1 = (@i + 1) < n;
+        let has2 = (@i + 2) < n;
+        let b1 = if (has1) bytesGet(payload, @i + 1) else 0;
+        let b2 = if (has2) bytesGet(payload, @i + 2) else 0;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        bytesPushByte(out, strByteAt(alphabet, (triple >>> 18) & 63));
+        bytesPushByte(out, strByteAt(alphabet, (triple >>> 12) & 63));
+        if (has1) bytesPushByte(out, strByteAt(alphabet, (triple >>> 6) & 63))
+        else bytesPushByte(out, 61); // '='
+        if (has2) bytesPushByte(out, strByteAt(alphabet, triple & 63))
+        else bytesPushByte(out, 61); // '='
+        i <- @i + 3
+    };
+    std.bytes.bytesToString(out)
+}
