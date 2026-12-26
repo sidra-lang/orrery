@@ -55,3 +55,8 @@
 - `examples/roguelike/` — Complete playable 2D/2.5D action roguelike demo (`kernel.sdr`, `game.sdr`, `gpu_renderer.sdr` on `three.sdr`, `hud.sdr` on `carafe`, `app.sdr`, `native_main.sdr`, `web_main.sdr`, `tests/spec.sdr`).
 - `verify/` — Exact Real geometry proofs (`--float-model real`) and ∞-step inductive protocol proofs (`--protocol --induction`), including `verify/roguelike_protocol.sdr`.
 - `tests/spec.sdr` — Comprehensive 2D, 3D, 2.5D, Argus introspection, MCP schema budget, `llms.txt`, Phase 3 input/HUD/GPU packet, and 16-way parallel determinism tests.
+
+## 纯 Sidra 工程铁律
+
+- **纯 Sidra 铁律**：本仓库业务逻辑一律用纯 Sidra（`.sdr`）编写，只允许最小平台宿主胶水（如系统/Web/Metal/Audio API 桥接）；严禁绕道用 TS/JS/Swift/Python 等写业务逻辑。若 Sidra 语言或标准库对目标平台支持不足，优先补齐 Sidra 自身能力而非在下游绕道。
+- **Verify 规范**：可判定不变量优先用 `sidra verify`（`verified def`）覆盖并接入热路径单一事实来源；严禁手写脱离生产迁移函数的独立纸面 `*_protocol.sdr` 模型。
