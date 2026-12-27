@@ -1,4 +1,4 @@
-# `orrery.sdr`
+# `orrery`
 
 Pure-Sidra, 2D + 2.5D + 3D compatible **AI-Native deterministic game engine** with cross-platform GPU rendering (`three.sdr` WebGPU & Apple Metal), reactive GPU HUD (`carafe`), and Argus headless introspection / MCP critic loops.
 

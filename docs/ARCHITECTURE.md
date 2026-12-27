@@ -1,6 +1,6 @@
-# Orrery Architecture (`orrery.sdr`)
+# Orrery Architecture (`orrery`)
 
-`orrery.sdr` is a pure-Sidra, 2D + 2.5D + 3D compatible AI-Native deterministic game engine designed for fast, verifiable, parallel headless execution by autonomous coding agents and native/Web deployment.
+`orrery` is a pure-Sidra, 2D + 2.5D + 3D compatible AI-Native deterministic game engine designed for fast, verifiable, parallel headless execution by autonomous coding agents and native/Web deployment.
 
 ---
 

@@ -1,4 +1,4 @@
-// End-to-End & Unit Verification Suite for `orrery.sdr` (`sidra test`).
+// End-to-End & Unit Verification Suite for `orrery` (`sidra test`).
 // Covers:
 //   1. 2D Scenario: top-down multi-entity movement, 2D AABB/Circle collision, Grid2 raycast,
 //      who-ate-input routing trace (modal interception), and 1-bit ULP perturbation replayDiff.
@@ -537,7 +537,7 @@ def testArgusJsonMcpAndLlmsTxt(): Void = {
     let worldSrc = match readFile("src/sim/world.sdr") { Ok(s) -> s, Err(_) -> "" };
     let introSrc = match readFile("src/argus/introspect.sdr") { Ok(s) -> s, Err(_) -> "" };
     let llms = generateLlmsTxt(
-        "orrery.sdr",
+        "orrery",
         "Pure-Sidra 2D+3D AI-Native deterministic game engine",
         [
             ("orrery.sim.math", mathSrc),
@@ -545,7 +545,7 @@ def testArgusJsonMcpAndLlmsTxt(): Void = {
             ("orrery.argus.introspect", introSrc),
         ]
     );
-    check("argus.llms_txt_header", strStartsWith(llms, "# orrery.sdr"));
+    check("argus.llms_txt_header", strStartsWith(llms, "# orrery"));
     check("argus.llms_txt_mcp_section", strContains(llms, "sim.step") && strContains(llms, "critic.feel"));
     check("argus.llms_txt_extracted_apis",
         strContains(llms, "pub verified def scrubTransform")
@@ -824,6 +824,6 @@ pub def main(): Void = {
     testPhase3InputHudAndGpuPacket();
     let passed = @gPassed;
     let failed = @gFailed;
-    printLn("orrery.sdr spec: " + intToStr(passed) + " passed, " + intToStr(failed) + " failed (MCP schema ~" + intToStr(argusMcpTokenEstimate()) + " tokens)");
-    if (failed > 0) panic("orrery.sdr spec failed")
+    printLn("orrery spec: " + intToStr(passed) + " passed, " + intToStr(failed) + " failed (MCP schema ~" + intToStr(argusMcpTokenEstimate()) + " tokens)");
+    if (failed > 0) panic("orrery spec failed")
 }

@@ -1,6 +1,6 @@
-# `orrery.sdr` — Repository Engineering Guidelines
+# `orrery` — Repository Engineering Guidelines
 
-`orrery.sdr` is a **100% pure-Sidra**, 2D + 2.5D + 3D compatible **AI-Native deterministic game engine**.
+`orrery` is a **100% pure-Sidra**, 2D + 2.5D + 3D compatible **AI-Native deterministic game engine**.
 
 ## Architectural Iron Laws
 

@@ -220,7 +220,7 @@ def main(): Void = {
                 },
             }
         };
-        printLn(generateLlmsTxt("orrery.sdr", "Pure-Sidra 2D/2.5D/3D AI-Native deterministic game engine", @srcPairs))
+        printLn(generateLlmsTxt("orrery", "Pure-Sidra 2D/2.5D/3D AI-Native deterministic game engine", @srcPairs))
     } else {
         let (w, cam, lighting) = buildDemoScene(@sceneMode, @seed);
         let bus = audioBusNew(defaultAudioBusConfig(), headlessAudioHost());
