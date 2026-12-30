@@ -3,7 +3,7 @@
 // via `std.conc.parRange` with zero shared mutable global state.
 
 use std.option.{Option, Some, None}
-use std.list.{listLen}
+use std.control.len
 use std.conc.parRange
 use orrery.sim.world.{World, InputFrame, worldNonfiniteScrubbed}
 use orrery.argus.introspect.{argusStep}
@@ -66,8 +66,8 @@ pub def runParallelInstances(
             spatialHash: rep.digest.spatialHash,
             aliveCount: rep.aliveCount,
             nonfiniteScrubbed: worldNonfiniteScrubbed(w),
-            clipCount: listLen(rep.feel.clipAnomalies),
-            oobCount: listLen(rep.feel.oobAnomalies),
+            clipCount: len(rep.feel.clipAnomalies),
+            oobCount: len(rep.feel.oobAnomalies),
             unroutedInputs: rep.feel.unroutedInputs,
             healthy: rep.feel.healthy,
         }
@@ -106,7 +106,7 @@ pub def verifyDeterminismParallel(
         }
     };
     BatchDeterminismReport {
-        concurrency: listLen(summaries),
+        concurrency: len(summaries),
         seed: seed,
         ticks: ticks,
         allIdentical: @allOk,
@@ -140,8 +140,8 @@ pub def runParallelSeeds(
             spatialHash: rep.digest.spatialHash,
             aliveCount: rep.aliveCount,
             nonfiniteScrubbed: worldNonfiniteScrubbed(w),
-            clipCount: listLen(rep.feel.clipAnomalies),
-            oobCount: listLen(rep.feel.oobAnomalies),
+            clipCount: len(rep.feel.clipAnomalies),
+            oobCount: len(rep.feel.oobAnomalies),
             unroutedInputs: rep.feel.unroutedInputs,
             healthy: rep.feel.healthy,
         }

@@ -1,7 +1,7 @@
 // Comprehensive Phase 3 Roguelike + Argus AI Critic + Carafe HUD + three.sdr Headless Test Suite.
 
 use std.option.{Option, Some, None}
-use std.list.{listLen}
+use std.control.len
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt}
 use std.conc.{spawn, await, Task}
 use std.str.intToStr
@@ -85,9 +85,9 @@ def testArgusMultiWavePlaytestAndWhoAteInput(): Void = {
             sawUpgradeModal <- true;
             // Verify `who-ate-input`: sending gameplay move/attack while modal is open MUST be intercepted by modal!
             let tNow = worldTick(roguelikeWorld(g));
-            let trBefore = listLen(argusGetInputTrace(roguelikeWorld(g)));
+            let trBefore = len(argusGetInputTrace(roguelikeWorld(g)));
             let _ = roguelikeStepTick(g, inputFrame(tNow, [inputMove(1.0, 0.0), inputAction("attack", true)]));
-            let trAfter = listLen(argusGetInputTrace(roguelikeWorld(g)));
+            let trAfter = len(argusGetInputTrace(roguelikeWorld(g)));
             let modalStr = match worldModal(roguelikeWorld(g)) { Some(s) -> s, None -> "" };
             let feel = roguelikeFeelReport(g);
             verifiedModalPreemption <- (modalStr == "upgrade_draft" && trAfter > trBefore && feel.uiInterceptedInputs >= 2)

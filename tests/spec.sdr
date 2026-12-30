@@ -10,7 +10,7 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Ok, Err}
-use std.list.{listLen, listNth}
+use std.control.{len, lookup}
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecAt}
 use std.str.{intToStr, strContains, strStartsWith}
 use std.math.{isFinite, abs}
@@ -228,7 +228,7 @@ def testScenario2dAndReplayDiff(): Void = {
     };
     // Player circle (r=0.5) should be stopped by wall (minX = 1.5), so x <= 1.001!
     check("2d.collision_blocks_wall", pPos1.x > 0.5 && pPos1.x <= 1.001);
-    check("2d.feel_healthy_after_resolve", rep1.feel.healthy && listLen(rep1.feel.clipAnomalies) == 0);
+    check("2d.feel_healthy_after_resolve", rep1.feel.healthy && len(rep1.feel.clipAnomalies) == 0);
 
     // 2D Grid2 raycast from player toward wall hits `wall`.
     match worldRaycast2(w, ray2(0.0, 0.0, 1.0, 0.0), 10.0, 2.0) {
@@ -272,16 +272,16 @@ def testScenario2dAndReplayDiff(): Void = {
 
     let trace = argusGetInputTrace(w);
     // Trace entries: [0]=move(gameplay), [1]=jump(modal), [2]=close_modal(system), [3]=jump(gameplay)
-    check("2d.trace_len_4", listLen(trace) == 4);
-    let modalAte = match listNth(trace, 1) {
+    check("2d.trace_len_4", len(trace) == 4);
+    let modalAte = match lookup(trace, 1) {
         Some(tr) -> tr.actionKey == "jump" && tr.consumer == ConsumerModal("upgrade_modal") && tr.consumed,
         None -> false,
     };
-    let sysClosed = match listNth(trace, 2) {
+    let sysClosed = match lookup(trace, 2) {
         Some(tr) -> tr.actionKey == "close_modal" && tr.consumer == ConsumerSystem("system"),
         None -> false,
     };
-    let gameGot = match listNth(trace, 3) {
+    let gameGot = match lookup(trace, 3) {
         Some(tr) -> tr.actionKey == "jump" && tr.consumer == ConsumerGameplay(player),
         None -> false,
     };
@@ -406,8 +406,8 @@ def testScenario3dAndFeel(): Void = {
 
     // Argus `feel` probe detects hero_capsule <-> pillar_box clipping!
     let feel1 = argusGetFeelReport(w);
-    check("3d.feel_detects_clip", !feel1.healthy && listLen(feel1.clipAnomalies) == 1);
-    let clipPairOk = match listNth(feel1.clipAnomalies, 0) {
+    check("3d.feel_detects_clip", !feel1.healthy && len(feel1.clipAnomalies) == 1);
+    let clipPairOk = match lookup(feel1.clipAnomalies, 0) {
         Some(c) -> c.entityA == hero && c.entityB == pillar && c.depth > 0.35,
         None -> false,
     };
@@ -417,7 +417,7 @@ def testScenario3dAndFeel(): Void = {
     let _ = worldSetPos(w, orb, vec3(99.0, 0.0, 0.0));
     let _ = worldSetVel(w, orb, vec3(0.0 / 0.0, 0.0, 0.0));
     let feel2 = argusGetFeelReport(w);
-    check("3d.feel_detects_oob", listLen(feel2.oobAnomalies) == 1);
+    check("3d.feel_detects_oob", len(feel2.oobAnomalies) == 1);
     check("3d.feel_detects_nan_scrub", feel2.nonfiniteScrubbed == 1 && worldNonfiniteScrubbed(w) == 1)
 }
 
@@ -468,7 +468,7 @@ def testParallel16Determinism(): Void = {
     ];
     // Run 16 isolated worlds in parallel for 180 ticks (3 full seconds at 60 Hz)
     let report = verifyDeterminismParallel(16, 424242, 180, inputs, setupParallelWorld);
-    check("parallel16.count_16", report.concurrency == 16 && listLen(report.summaries) == 16);
+    check("parallel16.count_16", report.concurrency == 16 && len(report.summaries) == 16);
     check("parallel16.bit_exact_identical", report.allIdentical && report.mismatchInstance == None);
     check("parallel16.hash_len_64", strLen(report.referenceHash) == 64);
 
@@ -479,9 +479,9 @@ def testParallel16Determinism(): Void = {
 
     // Run 16 distinct seeds in parallel -> confirm distinct worlds execute cleanly without interference
     let multiSeeds = runParallelSeeds(9000, 16, 30, inputs, setupParallelWorld);
-    let h0 = match listNth(multiSeeds, 0) { Some(s) -> s.combinedHash, None -> "" };
-    let h1 = match listNth(multiSeeds, 1) { Some(s) -> s.combinedHash, None -> "" };
-    check("parallel16.distinct_seeds_differ", listLen(multiSeeds) == 16 && h0 != "" && h0 != h1)
+    let h0 = match lookup(multiSeeds, 0) { Some(s) -> s.combinedHash, None -> "" };
+    let h1 = match lookup(multiSeeds, 1) { Some(s) -> s.combinedHash, None -> "" };
+    check("parallel16.distinct_seeds_differ", len(multiSeeds) == 16 && h0 != "" && h0 != h1)
 }
 
 // ============================================================================
@@ -507,7 +507,7 @@ def testArgusJsonMcpAndLlmsTxt(): Void = {
     let simTools = argusMcpToolsetTools("sim");
     let inspTools = argusMcpToolsetTools("inspect");
     let critTools = argusMcpToolsetTools("critic");
-    check("argus.mcp_3_toolsets", listLen(simTools) >= 2 && listLen(inspTools) >= 4 && listLen(critTools) >= 2 && listLen(tools) == 8);
+    check("argus.mcp_3_toolsets", len(simTools) >= 2 && len(inspTools) >= 4 && len(critTools) >= 2 && len(tools) == 8);
 
     let schemaJson = argusMcpSchemaJson();
     let tokEst = argusMcpTokenEstimate();
@@ -694,7 +694,7 @@ def testAudioBusAndFeel(): Void = {
     audioBusSetMuted(tinyBus, true);
     let evMute = audioBusPlay(tinyBus, 2, "step", 0.4, 1.0, vec3Zero(), false);
     check("audio.detect_muted", evMute.dropped && strContains(evMute.dropReason, "bus_muted") && !audioBusFeelReport(tinyBus).healthy);
-    check("audio.trace_recorded", listLen(audioBusTrace(tinyBus)) == 3)
+    check("audio.trace_recorded", len(audioBusTrace(tinyBus)) == 3)
 }
 
 def testArgusHttpAndMcpServer(): Void = {

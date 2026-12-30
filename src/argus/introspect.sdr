@@ -4,7 +4,8 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.{listLen, listRev, listMap}
+use std.list.listRev
+use std.control.{len, map}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt, vecToList}
 use std.bytes.{
     Bytes, bytesNew, bytesLen, bytesPushByte, bytesPushChar, bytesPushStr,
@@ -749,7 +750,7 @@ pub def feelReportWithAudioToValue(f: FeelReport, audio: Option AudioFeelReport)
         "nonfinite_scrubbed" := f.nonfiniteScrubbed,
         "unrouted_inputs" := f.unroutedInputs,
         "ui_intercepted_inputs" := f.uiInterceptedInputs,
-        "clips" := VArr(listMap(f.clipAnomalies, (c) -> VObj([
+        "clips" := VArr(map(f.clipAnomalies, (c) -> VObj([
             "a" := entityIdToValue(c.entityA),
             "b" := entityIdToValue(c.entityB),
             "tag_a" := c.tagA,
@@ -757,7 +758,7 @@ pub def feelReportWithAudioToValue(f: FeelReport, audio: Option AudioFeelReport)
             "depth" := c.depth,
             "point" := vec3ToValue(c.point),
         ]))),
-        "oob" := VArr(listMap(f.oobAnomalies, (o) -> VObj([
+        "oob" := VArr(map(f.oobAnomalies, (o) -> VObj([
             "entity" := entityIdToValue(o.entityId),
             "tag" := o.tag,
             "pos" := vec3ToValue(o.pos),
@@ -773,7 +774,7 @@ pub def stepReportToValue(r: StepReport): Value =
         "steps" := r.stepsExecuted,
         "alive" := r.aliveCount,
         "digest" := digestToValue(r.digest),
-        "input_trace" := VArr(listMap(r.inputTraceDelta, inputTraceToValue)),
+        "input_trace" := VArr(map(r.inputTraceDelta, inputTraceToValue)),
         "feel" := feelReportToValue(r.feel),
     ])
 
@@ -835,9 +836,9 @@ def decodeInputAction(v: Value): InputAction = InputAction {
 }
 
 pub def decodeInputFrames(v: Value): List InputFrame = match v {
-    VArr(xs) -> listMap(xs, (fv) -> {
+    VArr(xs) -> map(xs, (fv) -> {
         let acts = match objField(fv, "actions") {
-            Some(VArr(ax)) -> listMap(ax, decodeInputAction),
+            Some(VArr(ax)) -> map(ax, decodeInputAction),
             _ -> Nil,
         };
         InputFrame { tick: valAsInt(objField(fv, "tick"), -1), actions: acts }
@@ -931,7 +932,7 @@ pub def argusMcpToolsetTools(toolset: String): List McpTool = {
 }
 
 def mcpToolToSchemaValue(t: McpTool): Value = {
-    let props = listMap(t.params, (p) ->
+    let props = map(t.params, (p) ->
         (p.name, VObj(["type" := p.kind, "description" := p.desc]))
     );
     let reqs: Cell (List Value) = cell Nil;
@@ -958,7 +959,7 @@ def mcpToolToSchemaValue(t: McpTool): Value = {
 }
 
 pub def argusMcpSchemaValue(): Value =
-    VObj(["tools" := VArr(listMap(argusMcpTools(), mcpToolToSchemaValue))])
+    VObj(["tools" := VArr(map(argusMcpTools(), mcpToolToSchemaValue))])
 
 pub def argusMcpSchemaJson(): String =
     valueToJson(argusMcpSchemaValue())
@@ -996,10 +997,10 @@ pub def argusDispatchMcpToolWithHooks(
                 Ok(valueToJson(stepReportToValue(rep)))
             } else if (toolName == "inspect.entities") {
                 let ents = argusGetEntities(w);
-                Ok(valueToJson(VArr(listMap(ents, entityInfoToValue))))
+                Ok(valueToJson(VArr(map(ents, entityInfoToValue))))
             } else if (toolName == "inspect.input_trace") {
                 let tr = argusGetInputTrace(w);
-                Ok(valueToJson(VArr(listMap(tr, inputTraceToValue))))
+                Ok(valueToJson(VArr(map(tr, inputTraceToValue))))
             } else if (toolName == "inspect.digest") {
                 Ok(valueToJson(digestToValue(worldDigest(w))))
             } else if (toolName == "inspect.frame") {

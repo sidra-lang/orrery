@@ -4,7 +4,7 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.{listLen, listMap}
+use std.control.{len, map}
 use std.bytes.{
     Bytes, bytesNew, bytesZeroed, bytesLen, bytesPushStr, bytesPushBytes, bytesPushSlice,
     bytesSliceToString
@@ -420,10 +420,10 @@ pub def handleHttpRequest(
         }
     } else if (req.method == "GET" && req.path == "/entities") {
         let ents = argusGetEntities(w);
-        (httpJsonResp(200, "OK", valueToJson(VArr(listMap(ents, entityInfoToValue)))), false)
+        (httpJsonResp(200, "OK", valueToJson(VArr(map(ents, entityInfoToValue)))), false)
     } else if (req.method == "GET" && req.path == "/trace") {
         let tr = argusGetInputTrace(w);
-        (httpJsonResp(200, "OK", valueToJson(VArr(listMap(tr, inputTraceToValue)))), false)
+        (httpJsonResp(200, "OK", valueToJson(VArr(map(tr, inputTraceToValue)))), false)
     } else if (req.method == "GET" && req.path == "/input") {
         let tr = argusGetInputTrace(w);
         let modalVal = match worldModal(w) { Some(n) -> VStr(n), None -> VNull };
@@ -432,8 +432,8 @@ pub def handleHttpRequest(
             "tick" := worldTick(w),
             "modal" := modalVal,
             "menu" := menuVal,
-            "trace_count" := listLen(tr),
-            "trace" := VArr(listMap(tr, inputTraceToValue)),
+            "trace_count" := len(tr),
+            "trace" := VArr(map(tr, inputTraceToValue)),
         ]));
         (httpJsonResp(200, "OK", json), false)
     } else if (req.method == "GET" && req.path == "/feel") {

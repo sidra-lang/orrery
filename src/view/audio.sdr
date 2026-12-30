@@ -5,7 +5,7 @@
 
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt, vecClear, vecToList}
-use std.list.{listLen}
+use std.control.len
 use std.math.{isFinite, sqrt, abs}
 use orrery.sim.math.{Vec3, vec3Zero, dist3, clampFloat}
 use orrery.argus.introspect.AudioFeelReport

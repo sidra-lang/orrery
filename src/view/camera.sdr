@@ -4,7 +4,7 @@
 
 use std.math.{isFinite, sin, cos, abs}
 use std.option.{Option, Some, None}
-use std.list.{listLen}
+use std.control.len
 use orrery.sim.math.{Vec2, Vec3, Quat, Transform, vec2, vec3, vec3Zero, vec3One, quatIdentity, dot3, cross3, normalize3, lerp3, lerpF, clampFloat}
 
 // ============================================================================
@@ -384,7 +384,7 @@ pub def emptySkeleton(name: String): Skeleton =
     Skeleton { name: name, bones: Nil }
 
 pub def skeletonBoneCount(skel: Skeleton): Int =
-    listLen(skel.bones)
+    len(skel.bones)
 
 pub def staticClip(name: String): AnimationClip =
     AnimationClip { name: name, durationSec: 1.0, looping: true, keyframes: Nil }
