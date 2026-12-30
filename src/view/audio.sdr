@@ -16,143 +16,143 @@ use orrery.argus.introspect.AudioFeelReport
 
 /// Clamp an audio milli-unit value (`1000 == 1.0`) into `[lo, hi]`.
 pub verified def audioClampMilli(v: Int, lo: Int, hi: Int): Int
-    requires lo <= hi
-    ensures r -> r >= lo && r <= hi
+  requires lo <= hi
+  ensures r -> r >= lo && r <= hi
 = if (v < lo) lo else if (v > hi) hi else v
 
 /// Verified voice-cap admission check (`activeVoices < maxVoices`).
 pub verified def audioVoiceAllowed(activeVoices: Int, maxVoices: Int): Bool
-    requires activeVoices >= 0 && maxVoices >= 0
-    ensures r -> r <==> (activeVoices < maxVoices)
+  requires activeVoices >= 0 && maxVoices >= 0
+  ensures r -> r <==> (activeVoices < maxVoices)
 = activeVoices < maxVoices
 
 /// Verified gain attenuation in milli-units (`1000 == 1.0`).
 /// Returns `0` when muted; otherwise exact scaled product bounded to `[0, 4000]`.
 pub verified def audioMixGainMilli(volumeMilli: Int, masterMilli: Int, attenMilli: Int, muted: Bool): Int
-    requires volumeMilli >= 0 && volumeMilli <= 2000
-    requires masterMilli >= 0 && masterMilli <= 2000
-    requires attenMilli >= 0 && attenMilli <= 1000
-    ensures r -> r >= 0 && r <= 4000 && (muted ==> r == 0)
+  requires volumeMilli >= 0 && volumeMilli <= 2000
+  requires masterMilli >= 0 && masterMilli <= 2000
+  requires attenMilli >= 0 && attenMilli <= 1000
+  ensures r -> r >= 0 && r <= 4000 && (muted ==> r == 0)
 = if (muted) {
-    0
-  } else {
-    let stage1 = (volumeMilli * masterMilli) / 1000;
-    let stage2 = (stage1 * attenMilli) / 1000;
-    audioClampMilli(stage2, 0, 4000)
-  }
+  0
+} else {
+  let stage1 = (volumeMilli * masterMilli) / 1000;
+  let stage2 = (stage1 * attenMilli) / 1000;
+  audioClampMilli(stage2, 0, 4000)
+}
 
 /// Verified clipping detector (`peakMilli > thresholdMilli`, default threshold `1000 == 0 dBFS`).
 pub verified def audioIsClippingMilli(peakMilli: Int, thresholdMilli: Int): Bool
-    ensures r -> r <==> (peakMilli > thresholdMilli)
+  ensures r -> r <==> (peakMilli > thresholdMilli)
 = peakMilli > thresholdMilli
 
 /// Compute linear inverse-distance spatial attenuation in `[0.0, 1.0]`.
 pub def audioSpatialAtten(listenerPos: Vec3, sourcePos: Vec3, maxHearDist: Float): Float = {
-    let maxD = if (maxHearDist > 0.1) maxHearDist else 20.0;
-    let d = dist3(listenerPos, sourcePos);
-    if (!isFinite(d) || d >= maxD) {
-        0.0
-    } else if (d <= 0.0) {
-        1.0
-    } else {
-        clampFloat(1.0 - (d / maxD), 0.0, 1.0)
-    }
+  let maxD = if (maxHearDist > 0.1) maxHearDist else 20.0;
+  let d = dist3(listenerPos, sourcePos);
+  if (!isFinite(d) || d >= maxD) {
+    0.0
+  } else if (d <= 0.0) {
+    1.0
+  } else {
+    clampFloat(1.0 - (d / maxD), 0.0, 1.0)
+  }
 }
 
 /// Compute stereo pan `[-1.0, 1.0]` from horizontal source offset relative to listener.
 pub def audioStereoPan(listenerPos: Vec3, sourcePos: Vec3, maxHearDist: Float): Float = {
-    let maxD = if (maxHearDist > 0.1) maxHearDist else 20.0;
-    let dx = sourcePos.x - listenerPos.x;
-    if (!isFinite(dx)) 0.0 else clampFloat(dx / maxD, -1.0, 1.0)
+  let maxD = if (maxHearDist > 0.1) maxHearDist else 20.0;
+  let dx = sourcePos.x - listenerPos.x;
+  if (!isFinite(dx)) 0.0 else clampFloat(dx / maxD, -1.0, 1.0)
 }
 
 def floatToMilli(v: Float, lo: Int, hi: Int): Int =
-    if (!isFinite(v)) lo else audioClampMilli(floatToInt(v * 1000.0 + 0.5), lo, hi)
+  if (!isFinite(v)) lo else audioClampMilli(floatToInt(v * 1000.0 + 0.5), lo, hi)
 
 // ============================================================================
 // Audio Event Types, Trace & Thin Host Callback Interface
 // ============================================================================
 
 pub data AudioEvent {
-    tick: Int,
-    seq: Int,
-    clip: String,
-    volume: Float,
-    pitch: Float,
-    pan: Float,
-    pos: Vec3,
-    spatial: Bool,
-    effectiveGain: Float,
-    dropped: Bool,
-    dropReason: String,
+  tick: Int,
+  seq: Int,
+  clip: String,
+  volume: Float,
+  pitch: Float,
+  pan: Float,
+  pos: Vec3,
+  spatial: Bool,
+  effectiveGain: Float,
+  dropped: Bool,
+  dropReason: String,
 } : Eq
 
 pub data AudioBusConfig {
-    maxVoices: Int,
-    masterVolume: Float,
-    listenerPos: Vec3,
-    maxHearDist: Float,
-    clipThreshold: Float,
-    muted: Bool,
-    knownClips: List String, // empty = allow any clip name; non-empty = detect missing clips
+  maxVoices: Int,
+  masterVolume: Float,
+  listenerPos: Vec3,
+  maxHearDist: Float,
+  clipThreshold: Float,
+  muted: Bool,
+  knownClips: List String, // empty = allow any clip name; non-empty = detect missing clips
 } : Eq
 
 pub def defaultAudioBusConfig(): AudioBusConfig = AudioBusConfig {
-    maxVoices: 16,
-    masterVolume: 0.85,
-    listenerPos: vec3Zero(),
-    maxHearDist: 28.0,
-    clipThreshold: 1.0,
-    muted: false,
-    knownClips: Nil,
+  maxVoices: 16,
+  masterVolume: 0.85,
+  listenerPos: vec3Zero(),
+  maxHearDist: 28.0,
+  clipThreshold: 1.0,
+  muted: false,
+  knownClips: Nil,
 }
 
 /// Minimal dual-platform audio host shim interface (Apple `AVAudioEngine` / Web `WebAudio` / headless mock).
 pub data AudioHost {
-    backendName: String,
-    onPlay: (AudioEvent) -> Void,
-    onStopAll: () -> Void,
-    onSetMaster: (Float) -> Void,
+  backendName: String,
+  onPlay: (AudioEvent) -> Void,
+  onStopAll: () -> Void,
+  onSetMaster: (Float) -> Void,
 }
 
 pub def headlessAudioHost(): AudioHost = AudioHost {
-    backendName: "headless-trace",
-    onPlay: (_) -> (),
-    onStopAll: () -> (),
-    onSetMaster: (_) -> (),
+  backendName: "headless-trace",
+  onPlay: (_) -> (),
+  onStopAll: () -> (),
+  onSetMaster: (_) -> (),
 }
 
 /// Opaque deterministic AudioBus owning its voice pool, event queue, trace, and feel counters.
 pub opaque data AudioBus {
-    config: Cell AudioBusConfig,
-    host: AudioHost,
-    nextSeq: Cell Int,
-    activeVoices: Cell Int,
-    queue: Vec AudioEvent,
-    trace: Vec AudioEvent,
-    emittedCount: Cell Int,
-    droppedCount: Cell Int,
-    clippedCount: Cell Int,
-    missingClipCount: Cell Int,
-    silentTicks: Cell Int,
-    peakLevelMilli: Cell Int,
-    frameSumGainMilli: Cell Int,
+  config: Cell AudioBusConfig,
+  host: AudioHost,
+  nextSeq: Cell Int,
+  activeVoices: Cell Int,
+  queue: Vec AudioEvent,
+  trace: Vec AudioEvent,
+  emittedCount: Cell Int,
+  droppedCount: Cell Int,
+  clippedCount: Cell Int,
+  missingClipCount: Cell Int,
+  silentTicks: Cell Int,
+  peakLevelMilli: Cell Int,
+  frameSumGainMilli: Cell Int,
 }
 
 pub def audioBusNew(cfg: AudioBusConfig, host: AudioHost): AudioBus = AudioBus {
-    config: cell cfg,
-    host: host,
-    nextSeq: cell 1,
-    activeVoices: cell 0,
-    queue: vecNew(),
-    trace: vecNew(),
-    emittedCount: cell 0,
-    droppedCount: cell 0,
-    clippedCount: cell 0,
-    missingClipCount: cell 0,
-    silentTicks: cell 0,
-    peakLevelMilli: cell 0,
-    frameSumGainMilli: cell 0,
+  config: cell cfg,
+  host: host,
+  nextSeq: cell 1,
+  activeVoices: cell 0,
+  queue: vecNew(),
+  trace: vecNew(),
+  emittedCount: cell 0,
+  droppedCount: cell 0,
+  clippedCount: cell 0,
+  missingClipCount: cell 0,
+  silentTicks: cell 0,
+  peakLevelMilli: cell 0,
+  frameSumGainMilli: cell 0,
 }
 
 pub def audioBusConfig(bus: AudioBus): AudioBusConfig = @(bus.config)
@@ -160,162 +160,162 @@ pub def audioBusBackend(bus: AudioBus): String = bus.host.backendName
 pub def audioBusTrace(bus: AudioBus): List AudioEvent = vecToList(bus.trace)
 
 pub def audioBusSetListener(bus: AudioBus, pos: Vec3): Void = {
-    let c = @(bus.config);
-    bus.config <- AudioBusConfig { ..c, listenerPos: pos }
+  let c = @(bus.config);
+  bus.config <- AudioBusConfig { ..c, listenerPos: pos }
 }
 
 pub def audioBusSetMuted(bus: AudioBus, muted: Bool): Void = {
-    let c = @(bus.config);
-    bus.config <- AudioBusConfig { ..c, muted: muted };
-    (bus.host.onSetMaster)(if (muted) 0.0 else c.masterVolume)
+  let c = @(bus.config);
+  bus.config <- AudioBusConfig { ..c, muted: muted };
+  (bus.host.onSetMaster)(if (muted) 0.0 else c.masterVolume)
 }
 
 pub def audioBusSetMaster(bus: AudioBus, volume: Float): Void = {
-    let v = clampFloat(volume, 0.0, 2.0);
-    let c = @(bus.config);
-    bus.config <- AudioBusConfig { ..c, masterVolume: v };
-    (bus.host.onSetMaster)(if (c.muted) 0.0 else v)
+  let v = clampFloat(volume, 0.0, 2.0);
+  let c = @(bus.config);
+  bus.config <- AudioBusConfig { ..c, masterVolume: v };
+  (bus.host.onSetMaster)(if (c.muted) 0.0 else v)
 }
 
 def clipExists(known: List String, clip: String): Bool = match known {
-    Nil -> true,
-    _ -> {
-        let cur = cell known;
-        let ok = cell false;
-        while (true) {
-            match @cur {
-                Nil -> break,
-                Cons(k, rest) -> {
-                    if (k == clip) { ok <- true; break };
-                    cur <- rest
-                },
-            }
-        };
-        @ok
-    },
+  Nil -> true,
+  _ -> {
+    let cur = cell known;
+    let ok = cell false;
+    while (true) {
+      match @cur {
+        Nil -> break,
+        Cons(k, rest) -> {
+          if (k == clip) { ok <- true; break };
+          cur <- rest
+        },
+      }
+    };
+    @ok
+  },
 }
 
 /// Queue a deterministic SFX trigger (spatial or 2D non-spatial) and record its `AudioTrace`.
 pub def audioBusPlay(
-    bus: AudioBus,
-    tick: Int,
-    clip: String,
-    volume: Float,
-    pitch: Float,
-    pos: Vec3,
-    spatial: Bool
+  bus: AudioBus,
+  tick: Int,
+  clip: String,
+  volume: Float,
+  pitch: Float,
+  pos: Vec3,
+  spatial: Bool
 ): AudioEvent = {
-    let cfg = @(bus.config);
-    let seq = @(bus.nextSeq);
-    bus.nextSeq <- seq + 1;
+  let cfg = @(bus.config);
+  let seq = @(bus.nextSeq);
+  bus.nextSeq <- seq + 1;
 
-    let cleanVol = if (isFinite(volume)) clampFloat(volume, 0.0, 2.0) else 0.0;
-    let cleanPitch = if (isFinite(pitch)) clampFloat(pitch, 0.25, 4.0) else 1.0;
-    let atten = if (spatial) audioSpatialAtten(cfg.listenerPos, pos, cfg.maxHearDist) else 1.0;
-    let pan = if (spatial) audioStereoPan(cfg.listenerPos, pos, cfg.maxHearDist) else 0.0;
+  let cleanVol = if (isFinite(volume)) clampFloat(volume, 0.0, 2.0) else 0.0;
+  let cleanPitch = if (isFinite(pitch)) clampFloat(pitch, 0.25, 4.0) else 1.0;
+  let atten = if (spatial) audioSpatialAtten(cfg.listenerPos, pos, cfg.maxHearDist) else 1.0;
+  let pan = if (spatial) audioStereoPan(cfg.listenerPos, pos, cfg.maxHearDist) else 0.0;
 
-    let volMilli = floatToMilli(cleanVol, 0, 2000);
-    let masterMilli = floatToMilli(cfg.masterVolume, 0, 2000);
-    let attenMilli = floatToMilli(atten, 0, 1000);
-    let effMilli = audioMixGainMilli(volMilli, masterMilli, attenMilli, cfg.muted);
-    let effGain = intToFloat(effMilli) / 1000.0;
+  let volMilli = floatToMilli(cleanVol, 0, 2000);
+  let masterMilli = floatToMilli(cfg.masterVolume, 0, 2000);
+  let attenMilli = floatToMilli(atten, 0, 1000);
+  let effMilli = audioMixGainMilli(volMilli, masterMilli, attenMilli, cfg.muted);
+  let effGain = intToFloat(effMilli) / 1000.0;
 
-    let missing = strLen(clip) == 0 || !clipExists(cfg.knownClips, clip);
-    let maxV = if (cfg.maxVoices < 0) 0 else cfg.maxVoices;
-    let voiceOk = audioVoiceAllowed(@(bus.activeVoices), maxV);
+  let missing = strLen(clip) == 0 || !clipExists(cfg.knownClips, clip);
+  let maxV = if (cfg.maxVoices < 0) 0 else cfg.maxVoices;
+  let voiceOk = audioVoiceAllowed(@(bus.activeVoices), maxV);
 
-    let (dropped, reason) = if (missing) {
-        bus.missingClipCount <- @(bus.missingClipCount) + 1;
-        bus.droppedCount <- @(bus.droppedCount) + 1;
-        (true, "missing_clip:" + clip)
-    } else if (cfg.muted) {
-        bus.droppedCount <- @(bus.droppedCount) + 1;
-        (true, "bus_muted")
-    } else if (!voiceOk) {
-        bus.droppedCount <- @(bus.droppedCount) + 1;
-        (true, "voice_cap_exceeded")
-    } else if (spatial && effMilli <= 0) {
-        bus.droppedCount <- @(bus.droppedCount) + 1;
-        (true, "out_of_hearing_range")
-    } else {
-        bus.activeVoices <- @(bus.activeVoices) + 1;
-        bus.emittedCount <- @(bus.emittedCount) + 1;
-        bus.frameSumGainMilli <- @(bus.frameSumGainMilli) + effMilli;
-        (false, "")
-    };
+  let (dropped, reason) = if (missing) {
+    bus.missingClipCount <- @(bus.missingClipCount) + 1;
+    bus.droppedCount <- @(bus.droppedCount) + 1;
+    (true, "missing_clip:" + clip)
+  } else if (cfg.muted) {
+    bus.droppedCount <- @(bus.droppedCount) + 1;
+    (true, "bus_muted")
+  } else if (!voiceOk) {
+    bus.droppedCount <- @(bus.droppedCount) + 1;
+    (true, "voice_cap_exceeded")
+  } else if (spatial && effMilli <= 0) {
+    bus.droppedCount <- @(bus.droppedCount) + 1;
+    (true, "out_of_hearing_range")
+  } else {
+    bus.activeVoices <- @(bus.activeVoices) + 1;
+    bus.emittedCount <- @(bus.emittedCount) + 1;
+    bus.frameSumGainMilli <- @(bus.frameSumGainMilli) + effMilli;
+    (false, "")
+  };
 
-    let ev = AudioEvent {
-        tick: tick,
-        seq: seq,
-        clip: clip,
-        volume: cleanVol,
-        pitch: cleanPitch,
-        pan: pan,
-        pos: pos,
-        spatial: spatial,
-        effectiveGain: effGain,
-        dropped: dropped,
-        dropReason: reason,
-    };
-    vecPush(bus.trace, ev);
-    if (!dropped) {
-        vecPush(bus.queue, ev)
-    };
-    ev
+  let ev = AudioEvent {
+    tick: tick,
+    seq: seq,
+    clip: clip,
+    volume: cleanVol,
+    pitch: cleanPitch,
+    pan: pan,
+    pos: pos,
+    spatial: spatial,
+    effectiveGain: effGain,
+    dropped: dropped,
+    dropReason: reason,
+  };
+  vecPush(bus.trace, ev);
+  if (!dropped) {
+    vecPush(bus.queue, ev)
+  };
+  ev
 }
 
 /// Flush pending events to the active `AudioHost` and update peak/clipping/silence feel metrics.
 pub def audioBusFlush(bus: AudioBus): Int = {
-    let cfg = @(bus.config);
-    let threshMilli = floatToMilli(cfg.clipThreshold, 100, 4000);
-    let n = vecLen(bus.queue);
-    let i = cell 0;
-    while (@i < n) {
-        let ev = vecAt(bus.queue, @i);
-        (bus.host.onPlay)(ev);
-        i <- @i + 1
-    };
-    vecClear(bus.queue);
+  let cfg = @(bus.config);
+  let threshMilli = floatToMilli(cfg.clipThreshold, 100, 4000);
+  let n = vecLen(bus.queue);
+  let i = cell 0;
+  while (@i < n) {
+    let ev = vecAt(bus.queue, @i);
+    (bus.host.onPlay)(ev);
+    i <- @i + 1
+  };
+  vecClear(bus.queue);
 
-    let sumMilli = @(bus.frameSumGainMilli);
-    if (sumMilli > @(bus.peakLevelMilli)) {
-        bus.peakLevelMilli <- sumMilli
-    };
-    if (audioIsClippingMilli(sumMilli, threshMilli)) {
-        bus.clippedCount <- @(bus.clippedCount) + 1
-    };
-    if (sumMilli == 0) {
-        bus.silentTicks <- @(bus.silentTicks) + 1
-    };
-    bus.frameSumGainMilli <- 0;
-    bus.activeVoices <- 0;
-    n
+  let sumMilli = @(bus.frameSumGainMilli);
+  if (sumMilli > @(bus.peakLevelMilli)) {
+    bus.peakLevelMilli <- sumMilli
+  };
+  if (audioIsClippingMilli(sumMilli, threshMilli)) {
+    bus.clippedCount <- @(bus.clippedCount) + 1
+  };
+  if (sumMilli == 0) {
+    bus.silentTicks <- @(bus.silentTicks) + 1
+  };
+  bus.frameSumGainMilli <- 0;
+  bus.activeVoices <- 0;
+  n
 }
 
 pub def audioBusStopAll(bus: AudioBus): Void = {
-    vecClear(bus.queue);
-    bus.activeVoices <- 0;
-    bus.frameSumGainMilli <- 0;
-    (bus.host.onStopAll)()
+  vecClear(bus.queue);
+  bus.activeVoices <- 0;
+  bus.frameSumGainMilli <- 0;
+  (bus.host.onStopAll)()
 }
 
 /// Produce a structured `AudioFeelReport` for Argus blind feel probing (`GET /feel`).
 pub def audioBusFeelReport(bus: AudioBus): AudioFeelReport = {
-    let cfg = @(bus.config);
-    let peak = intToFloat(@(bus.peakLevelMilli)) / 1000.0;
-    let dropped = @(bus.droppedCount);
-    let clipped = @(bus.clippedCount);
-    let missing = @(bus.missingClipCount);
-    let ok = !cfg.muted && clipped == 0 && missing == 0 && dropped == 0;
-    AudioFeelReport {
-        backend: bus.host.backendName,
-        emittedCount: @(bus.emittedCount),
-        droppedCount: dropped,
-        clippedCount: clipped,
-        missingClipCount: missing,
-        silentTicks: @(bus.silentTicks),
-        peakLevel: peak,
-        muted: cfg.muted,
-        healthy: ok,
-    }
+  let cfg = @(bus.config);
+  let peak = intToFloat(@(bus.peakLevelMilli)) / 1000.0;
+  let dropped = @(bus.droppedCount);
+  let clipped = @(bus.clippedCount);
+  let missing = @(bus.missingClipCount);
+  let ok = !cfg.muted && clipped == 0 && missing == 0 && dropped == 0;
+  AudioFeelReport {
+    backend: bus.host.backendName,
+    emittedCount: @(bus.emittedCount),
+    droppedCount: dropped,
+    clippedCount: clipped,
+    missingClipCount: missing,
+    silentTicks: @(bus.silentTicks),
+    peakLevel: peak,
+    muted: cfg.muted,
+    healthy: ok,
+  }
 }

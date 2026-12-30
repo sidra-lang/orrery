@@ -12,123 +12,123 @@ def SM64_MUL2: Int = -7723592293110705685
 /// Explicit 256-bit Xoshiro256++ generator state + monotonic draw counter.
 /// Contains only primitive `Int` fields so it is `Send`-safe and trivially serializable.
 pub data RngState {
-    s0: Int,
-    s1: Int,
-    s2: Int,
-    s3: Int,
-    draws: Int,
+  s0: Int,
+  s1: Int,
+  s2: Int,
+  s3: Int,
+  draws: Int,
 } : Eq
 
 pub data SplitMixStep {
-    nextState: Int,
-    output: Int,
+  nextState: Int,
+  output: Int,
 } : Eq
 
 pub data RngIntOut {
-    rng: RngState,
-    value: Int,
+  rng: RngState,
+  value: Int,
 } : Eq
 
 pub data RngFloatOut {
-    rng: RngState,
-    value: Float,
+  rng: RngState,
+  value: Float,
 } : Eq
 
 /// 64-bit left rotation by `k` bits (`1 <= k <= 63`).
 /// Verified to be exact and lossless (inverse of rotation by `64 - k`).
 pub verified def rotl64(x: Int, k: Int): Int
-    requires k >= 1 && k <= 63
-    ensures r -> ((r >>> k) | (r << (64 - k))) == x
+  requires k >= 1 && k <= 63
+  ensures r -> ((r >>> k) | (r << (64 - k))) == x
 = (x << k) | (x >>> (64 - k))
 
 /// Verified non-negative range mapping: maps arbitrary 64-bit `raw` into `[lo, hi)`.
 pub verified def rngMapRangeInt(raw: Int, lo: Int, hi: Int): Int
-    requires lo < hi && hi - lo > 0 && hi - lo <= 1073741824
-    requires lo >= -4611686018427387900 && hi <= 4611686018427387900
-    ensures r -> r >= lo && r < hi
+  requires lo < hi && hi - lo > 0 && hi - lo <= 1073741824
+  requires lo >= -4611686018427387900 && hi <= 4611686018427387900
+  ensures r -> r >= lo && r < hi
 = {
-    let span = hi - lo;
-    let nonNeg = raw >>> 1;
-    let offset = nonNeg % span;
-    lo + offset
+  let span = hi - lo;
+  let nonNeg = raw >>> 1;
+  let offset = nonNeg % span;
+  lo + offset
 }
 
 /// Verified draw-counter increment with non-negative monotonicity.
 pub verified def rngAdvanceDraws(draws: Int): Int
-    requires draws >= 0 && draws < 4611686018427387903
-    ensures r -> r == draws + 1 && r > draws
+  requires draws >= 0 && draws < 4611686018427387903
+  ensures r -> r == draws + 1 && r > draws
 = draws + 1
 
 /// One step of SplitMix64 (used for seeding and deterministic stream forking).
 pub def splitMix64Step(state: Int): SplitMixStep = {
-    let next = state + SM64_GAMMA;
-    let z0 = next;
-    let z1 = (z0 ^ (z0 >>> 30)) * SM64_MUL1;
-    let z2 = (z1 ^ (z1 >>> 27)) * SM64_MUL2;
-    let out = z2 ^ (z2 >>> 31);
-    SplitMixStep { nextState: next, output: out }
+  let next = state + SM64_GAMMA;
+  let z0 = next;
+  let z1 = (z0 ^ (z0 >>> 30)) * SM64_MUL1;
+  let z2 = (z1 ^ (z1 >>> 27)) * SM64_MUL2;
+  let out = z2 ^ (z2 >>> 31);
+  SplitMixStep { nextState: next, output: out }
 }
 
 /// Seed a Xoshiro256++ generator deterministically from any 64-bit `seed` via SplitMix64.
 /// Guarantees a non-all-zero state even if `seed == 0`.
 pub def rngFromSeed(seed: Int): RngState = {
-    let a = splitMix64Step(seed);
-    let b = splitMix64Step(a.nextState);
-    let c = splitMix64Step(b.nextState);
-    let d = splitMix64Step(c.nextState);
-    let s0 = if (a.output == 0 && b.output == 0 && c.output == 0 && d.output == 0) 1 else a.output;
-    RngState { s0: s0, s1: b.output, s2: c.output, s3: d.output, draws: 0 }
+  let a = splitMix64Step(seed);
+  let b = splitMix64Step(a.nextState);
+  let c = splitMix64Step(b.nextState);
+  let d = splitMix64Step(c.nextState);
+  let s0 = if (a.output == 0 && b.output == 0 && c.output == 0 && d.output == 0) 1 else a.output;
+  RngState { s0: s0, s1: b.output, s2: c.output, s3: d.output, draws: 0 }
 }
 
 /// Advance Xoshiro256++ by one draw and return `(nextRng, raw64)`.
 pub def rngNextInt(rng: RngState): RngIntOut = {
-    let result = rotl64(rng.s0 + rng.s3, 23) + rng.s0;
-    let t = rng.s1 << 17;
-    let n2 = rng.s2 ^ rng.s0;
-    let n3 = rng.s3 ^ rng.s1;
-    let n1 = rng.s1 ^ n2;
-    let n0 = rng.s0 ^ n3;
-    let f2 = n2 ^ t;
-    let f3 = rotl64(n3, 45);
-    let nextDraws = if (rng.draws >= 0 && rng.draws < 4611686018427387903) {
-        rngAdvanceDraws(rng.draws)
-    } else {
-        rng.draws + 1
-    };
-    RngIntOut {
-        rng: RngState { s0: n0, s1: n1, s2: f2, s3: f3, draws: nextDraws },
-        value: result,
-    }
+  let result = rotl64(rng.s0 + rng.s3, 23) + rng.s0;
+  let t = rng.s1 << 17;
+  let n2 = rng.s2 ^ rng.s0;
+  let n3 = rng.s3 ^ rng.s1;
+  let n1 = rng.s1 ^ n2;
+  let n0 = rng.s0 ^ n3;
+  let f2 = n2 ^ t;
+  let f3 = rotl64(n3, 45);
+  let nextDraws = if (rng.draws >= 0 && rng.draws < 4611686018427387903) {
+    rngAdvanceDraws(rng.draws)
+  } else {
+    rng.draws + 1
+  };
+  RngIntOut {
+    rng: RngState { s0: n0, s1: n1, s2: f2, s3: f3, draws: nextDraws },
+    value: result,
+  }
 }
 
 /// Draw a uniform IEEE-754 `Float` in `[0.0, 1.0)` using the top 53 bits.
 pub def rngNextFloat01(rng: RngState): RngFloatOut = {
-    let step = rngNextInt(rng);
-    let top53 = step.value >>> 11;
-    let f = intToFloat(top53) * (1.0 / 9007199254740992.0);
-    RngFloatOut { rng: step.rng, value: f }
+  let step = rngNextInt(rng);
+  let top53 = step.value >>> 11;
+  let f = intToFloat(top53) * (1.0 / 9007199254740992.0);
+  RngFloatOut { rng: step.rng, value: f }
 }
 
 /// Draw an integer in `[lo, hi)` deterministically using the verified range mapper.
 pub def rngRangeInt(rng: RngState, lo: Int, hi: Int): RngIntOut = {
-    let step = rngNextInt(rng);
-    let val = if (lo < hi && hi - lo > 0 && hi - lo <= 1073741824
-                  && lo >= -4611686018427387900 && hi <= 4611686018427387900) {
-        rngMapRangeInt(step.value, lo, hi)
-    } else {
-        lo
-    };
-    RngIntOut { rng: step.rng, value: val }
+  let step = rngNextInt(rng);
+  let val = if (lo < hi && hi - lo > 0 && hi - lo <= 1073741824
+    && lo >= -4611686018427387900 && hi <= 4611686018427387900) {
+    rngMapRangeInt(step.value, lo, hi)
+  } else {
+    lo
+  };
+  RngIntOut { rng: step.rng, value: val }
 }
 
 /// Draw a float in `[lo, hi)` deterministically.
 pub def rngRangeFloat(rng: RngState, lo: Float, hi: Float): RngFloatOut = {
-    let step = rngNextFloat01(rng);
-    RngFloatOut { rng: step.rng, value: lo + (hi - lo) * step.value }
+  let step = rngNextFloat01(rng);
+  RngFloatOut { rng: step.rng, value: lo + (hi - lo) * step.value }
 }
 
 /// Fork a deterministic independent child stream keyed by `streamId`.
 pub def rngFork(rng: RngState, streamId: Int): RngState = {
-    let mixed = rng.s0 ^ rotl64(rng.s1, 13) ^ rotl64(rng.s2, 29) ^ rotl64(rng.s3, 47) ^ (streamId * SM64_GAMMA);
-    rngFromSeed(mixed)
+  let mixed = rng.s0 ^ rotl64(rng.s1, 13) ^ rotl64(rng.s2, 29) ^ rotl64(rng.s3, 47) ^ (streamId * SM64_GAMMA);
+  rngFromSeed(mixed)
 }

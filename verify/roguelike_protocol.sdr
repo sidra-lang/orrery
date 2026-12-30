@@ -15,110 +15,110 @@
 //   sidra verify --pkg orrery=./src --pkg roguelike=./examples/roguelike/src --timeout 30000 verify/roguelike_protocol.sdr --protocol --induction
 
 use roguelike.kernel.{
-    rlApplyDamage, rlApplyHeal, rlTickTimer, rlCanDash, rlCanAttack,
-    rlWaveEnemyCount, rlNextPhaseOnTick, rlCanPickUpgrade, rlModalOpenForPhase,
-    rlUpgradeMaxHp, rlUpgradeCooldown
+  rlApplyDamage, rlApplyHeal, rlTickTimer, rlCanDash, rlCanAttack,
+  rlWaveEnemyCount, rlNextPhaseOnTick, rlCanPickUpgrade, rlModalOpenForPhase,
+  rlUpgradeMaxHp, rlUpgradeCooldown
 }
 
 data RlProtoState {
-    phase: Int,         // 0 = Playing, 1 = UpgradeDraft, 2 = GameOver
-    modalOpen: Bool,
-    wave: Int,
-    aliveEnemies: Int,
-    hp: Int,
-    maxHp: Int,
-    dashCd: Int,
-    dashMaxCd: Int,
-    attackCd: Int,
-    invulnTicks: Int,
+  phase: Int, // 0 = Playing, 1 = UpgradeDraft, 2 = GameOver
+  modalOpen: Bool,
+  wave: Int,
+  aliveEnemies: Int,
+  hp: Int,
+  maxHp: Int,
+  dashCd: Int,
+  dashMaxCd: Int,
+  attackCd: Int,
+  invulnTicks: Int,
 } : Eq
 
 def protocolInit(): RlProtoState = RlProtoState {
-    phase: 0,
-    modalOpen: false,
-    wave: 1,
-    aliveEnemies: rlWaveEnemyCount(1),
-    hp: 100,
-    maxHp: 100,
-    dashCd: 0,
-    dashMaxCd: 54,
-    attackCd: 0,
-    invulnTicks: 0,
+  phase: 0,
+  modalOpen: false,
+  wave: 1,
+  aliveEnemies: rlWaveEnemyCount(1),
+  hp: 100,
+  maxHp: 100,
+  dashCd: 0,
+  dashMaxCd: 54,
+  attackCd: 0,
+  invulnTicks: 0,
 }
 
 def protocolStep_tick(p: RlProtoState, killedOne: Bool, incomingDmg: Int): RlProtoState
-    requires incomingDmg >= 0 && incomingDmg <= 60
+  requires incomingDmg >= 0 && incomingDmg <= 60
 = if (p.phase != 0) {
-    p
-  } else {
-    let nextDashCd = rlTickTimer(p.dashCd);
-    let nextAtkCd = rlTickTimer(p.attackCd);
-    let nextInvuln = rlTickTimer(p.invulnTicks);
-    let nextHp = rlApplyDamage(p.hp, p.maxHp, incomingDmg, p.invulnTicks);
-    let nextAlive = if (killedOne && p.aliveEnemies > 0) p.aliveEnemies - 1 else p.aliveEnemies;
-    let nextPhase = rlNextPhaseOnTick(p.phase, nextAlive, nextHp);
-    RlProtoState {
-        phase: nextPhase,
-        modalOpen: rlModalOpenForPhase(nextPhase),
-        wave: p.wave,
-        aliveEnemies: nextAlive,
-        hp: nextHp,
-        maxHp: p.maxHp,
-        dashCd: nextDashCd,
-        dashMaxCd: p.dashMaxCd,
-        attackCd: nextAtkCd,
-        invulnTicks: nextInvuln,
-    }
+  p
+} else {
+  let nextDashCd = rlTickTimer(p.dashCd);
+  let nextAtkCd = rlTickTimer(p.attackCd);
+  let nextInvuln = rlTickTimer(p.invulnTicks);
+  let nextHp = rlApplyDamage(p.hp, p.maxHp, incomingDmg, p.invulnTicks);
+  let nextAlive = if (killedOne && p.aliveEnemies > 0) p.aliveEnemies - 1 else p.aliveEnemies;
+  let nextPhase = rlNextPhaseOnTick(p.phase, nextAlive, nextHp);
+  RlProtoState {
+    phase: nextPhase,
+    modalOpen: rlModalOpenForPhase(nextPhase),
+    wave: p.wave,
+    aliveEnemies: nextAlive,
+    hp: nextHp,
+    maxHp: p.maxHp,
+    dashCd: nextDashCd,
+    dashMaxCd: p.dashMaxCd,
+    attackCd: nextAtkCd,
+    invulnTicks: nextInvuln,
   }
+}
 
 def protocolStep_dash(p: RlProtoState): RlProtoState =
-    if (rlCanDash(p.dashCd, p.phase, p.hp)) {
-        RlProtoState {
-            ..p,
-            dashCd: p.dashMaxCd,
-            invulnTicks: 16,
-        }
-    } else {
-        p
-    }
-
-def protocolStep_pickUpgrade(p: RlProtoState, choiceIdx: Int): RlProtoState
-    requires p.wave < 999
-= if (rlCanPickUpgrade(p.phase, choiceIdx)) {
-    let nextMaxHp = if (choiceIdx == 0) rlUpgradeMaxHp(p.maxHp, 30) else p.maxHp;
-    let nextHp = if (choiceIdx == 0) rlApplyHeal(p.hp, nextMaxHp, 35) else p.hp;
-    let nextDashMax = if (choiceIdx == 1) rlUpgradeCooldown(p.dashMaxCd, 12, 18) else p.dashMaxCd;
-    let nextWave = p.wave + 1;
-    let nextPhase = 0;
+  if (rlCanDash(p.dashCd, p.phase, p.hp)) {
     RlProtoState {
-        phase: nextPhase,
-        modalOpen: rlModalOpenForPhase(nextPhase),
-        wave: nextWave,
-        aliveEnemies: rlWaveEnemyCount(nextWave),
-        hp: nextHp,
-        maxHp: nextMaxHp,
-        dashCd: if (p.dashCd > nextDashMax) nextDashMax else p.dashCd,
-        dashMaxCd: nextDashMax,
-        attackCd: p.attackCd,
-        invulnTicks: p.invulnTicks,
+      ..p,
+      dashCd: p.dashMaxCd,
+      invulnTicks: 16,
     }
   } else {
     p
   }
 
+def protocolStep_pickUpgrade(p: RlProtoState, choiceIdx: Int): RlProtoState
+  requires p.wave < 999
+= if (rlCanPickUpgrade(p.phase, choiceIdx)) {
+  let nextMaxHp = if (choiceIdx == 0) rlUpgradeMaxHp(p.maxHp, 30) else p.maxHp;
+  let nextHp = if (choiceIdx == 0) rlApplyHeal(p.hp, nextMaxHp, 35) else p.hp;
+  let nextDashMax = if (choiceIdx == 1) rlUpgradeCooldown(p.dashMaxCd, 12, 18) else p.dashMaxCd;
+  let nextWave = p.wave + 1;
+  let nextPhase = 0;
+  RlProtoState {
+    phase: nextPhase,
+    modalOpen: rlModalOpenForPhase(nextPhase),
+    wave: nextWave,
+    aliveEnemies: rlWaveEnemyCount(nextWave),
+    hp: nextHp,
+    maxHp: nextMaxHp,
+    dashCd: if (p.dashCd > nextDashMax) nextDashMax else p.dashCd,
+    dashMaxCd: nextDashMax,
+    attackCd: p.attackCd,
+    invulnTicks: p.invulnTicks,
+  }
+} else {
+  p
+}
+
 def protocolStep_restart(p: RlProtoState): RlProtoState =
-    protocolInit()
+  protocolInit()
 
 def protocolInvariant(p: RlProtoState): Bool =
-    p.phase >= 0 && p.phase <= 2
-        && (p.modalOpen <==> (p.phase != 0))
-        && p.wave >= 1 && p.wave <= 1000
-        && p.aliveEnemies >= 0 && p.aliveEnemies <= 18
-        && p.maxHp >= 100 && p.maxHp <= 500
-        && p.hp >= 0 && p.hp <= p.maxHp
-        && p.dashMaxCd >= 18 && p.dashMaxCd <= 54
-        && p.dashCd >= 0 && p.dashCd <= p.dashMaxCd
-        && p.attackCd >= 0 && p.attackCd <= 60
-        && p.invulnTicks >= 0 && p.invulnTicks <= 60
-        && ((p.phase == 2) <==> (p.hp == 0))
-        && ((p.phase == 1) ==> (p.aliveEnemies == 0 && p.hp > 0))
+  p.phase >= 0 && p.phase <= 2
+  && (p.modalOpen <==> (p.phase != 0))
+  && p.wave >= 1 && p.wave <= 1000
+  && p.aliveEnemies >= 0 && p.aliveEnemies <= 18
+  && p.maxHp >= 100 && p.maxHp <= 500
+  && p.hp >= 0 && p.hp <= p.maxHp
+  && p.dashMaxCd >= 18 && p.dashMaxCd <= 54
+  && p.dashCd >= 0 && p.dashCd <= p.dashMaxCd
+  && p.attackCd >= 0 && p.attackCd <= 60
+  && p.invulnTicks >= 0 && p.invulnTicks <= 60
+  && ((p.phase == 2) <==> (p.hp == 0))
+  && ((p.phase == 1) ==> (p.aliveEnemies == 0 && p.hp > 0))

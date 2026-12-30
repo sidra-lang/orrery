@@ -8,118 +8,118 @@
 use std.option.{Some, None}
 use orrery.sim.math.{Vec3, vec3}
 use orrery.sim.spatial.{
-    Aabb2, Circle, Aabb3, Sphere,
-    aabb2, circle, aabb3, sphere,
-    clampCoord, clampUnitParam,
-    aabb2ContainsPoint, aabb2Overlaps, aabb2Intersection,
-    aabb3ContainsPoint, aabb3Overlaps, aabb3Union, aabb3ExpandPoint,
-    circleOverlaps, circleAabb2Overlaps,
-    sphereOverlaps, sphereAabb3Overlaps,
-    slabUpdate
+  Aabb2, Circle, Aabb3, Sphere,
+  aabb2, circle, aabb3, sphere,
+  clampCoord, clampUnitParam,
+  aabb2ContainsPoint, aabb2Overlaps, aabb2Intersection,
+  aabb3ContainsPoint, aabb3Overlaps, aabb3Union, aabb3ExpandPoint,
+  circleOverlaps, circleAabb2Overlaps,
+  sphereOverlaps, sphereAabb3Overlaps,
+  slabUpdate
 }
 
 /// AABB2 overlap is reflexive and symmetric for valid boxes.
 pub verified def verifyAabb2OverlapReflSym(
-    ax0: Float, ay0: Float, ax1: Float, ay1: Float,
-    bx0: Float, by0: Float, bx1: Float, by1: Float
+  ax0: Float, ay0: Float, ax1: Float, ay1: Float,
+  bx0: Float, by0: Float, bx1: Float, by1: Float
 ): Bool
-    requires ax0 <= ax1 && ay0 <= ay1 && bx0 <= bx1 && by0 <= by1
-    ensures ok -> ok
+  requires ax0 <= ax1 && ay0 <= ay1 && bx0 <= bx1 && by0 <= by1
+  ensures ok -> ok
 = {
-    let a = aabb2(ax0, ay0, ax1, ay1);
-    let b = aabb2(bx0, by0, bx1, by1);
-    aabb2Overlaps(a, a) && (aabb2Overlaps(a, b) == aabb2Overlaps(b, a))
+  let a = aabb2(ax0, ay0, ax1, ay1);
+  let b = aabb2(bx0, by0, bx1, by1);
+  aabb2Overlaps(a, a) && (aabb2Overlaps(a, b) == aabb2Overlaps(b, a))
 }
 
 /// `aabb2Intersection(a, b)` returns `Some(inter)` iff `aabb2Overlaps(a, b)`,
 /// and any point inside `inter` lies inside BOTH `a` and `b`.
 pub verified def verifyAabb2IntersectionExact(
-    ax0: Float, ay0: Float, ax1: Float, ay1: Float,
-    bx0: Float, by0: Float, bx1: Float, by1: Float,
-    px: Float, py: Float
+  ax0: Float, ay0: Float, ax1: Float, ay1: Float,
+  bx0: Float, by0: Float, bx1: Float, by1: Float,
+  px: Float, py: Float
 ): Bool
-    requires ax0 <= ax1 && ay0 <= ay1 && bx0 <= bx1 && by0 <= by1
-    ensures ok -> ok
+  requires ax0 <= ax1 && ay0 <= ay1 && bx0 <= bx1 && by0 <= by1
+  ensures ok -> ok
 = {
-    let a = aabb2(ax0, ay0, ax1, ay1);
-    let b = aabb2(bx0, by0, bx1, by1);
-    let ov = aabb2Overlaps(a, b);
-    match aabb2Intersection(a, b) {
-        Some(inter) -> ov
-            && inter.minX <= inter.maxX && inter.minY <= inter.maxY
-            && (aabb2ContainsPoint(inter, px, py) ==> (aabb2ContainsPoint(a, px, py) && aabb2ContainsPoint(b, px, py))),
-        None -> !ov,
-    }
+  let a = aabb2(ax0, ay0, ax1, ay1);
+  let b = aabb2(bx0, by0, bx1, by1);
+  let ov = aabb2Overlaps(a, b);
+  match aabb2Intersection(a, b) {
+    Some(inter) -> ov
+      && inter.minX <= inter.maxX && inter.minY <= inter.maxY
+      && (aabb2ContainsPoint(inter, px, py) ==> (aabb2ContainsPoint(a, px, py) && aabb2ContainsPoint(b, px, py))),
+    None -> !ov,
+  }
 }
 
 /// AABB3 overlap is reflexive and symmetric, and `aabb3Union(a, b)` contains every point in `a` or `b`.
 pub verified def verifyAabb3UnionContainment(
-    ax0: Float, ay0: Float, az0: Float, ax1: Float, ay1: Float, az1: Float,
-    bx0: Float, by0: Float, bz0: Float, bx1: Float, by1: Float, bz1: Float,
-    px: Float, py: Float, pz: Float
+  ax0: Float, ay0: Float, az0: Float, ax1: Float, ay1: Float, az1: Float,
+  bx0: Float, by0: Float, bz0: Float, bx1: Float, by1: Float, bz1: Float,
+  px: Float, py: Float, pz: Float
 ): Bool
-    requires ax0 <= ax1 && ay0 <= ay1 && az0 <= az1
-    requires bx0 <= bx1 && by0 <= by1 && bz0 <= bz1
-    ensures ok -> ok
+  requires ax0 <= ax1 && ay0 <= ay1 && az0 <= az1
+  requires bx0 <= bx1 && by0 <= by1 && bz0 <= bz1
+  ensures ok -> ok
 = {
-    let a = aabb3(ax0, ay0, az0, ax1, ay1, az1);
-    let b = aabb3(bx0, by0, bz0, bx1, by1, bz1);
-    let u = aabb3Union(a, b);
-    let p = vec3(px, py, pz);
-    aabb3Overlaps(a, a)
-        && (aabb3Overlaps(a, b) == aabb3Overlaps(b, a))
-        && ((aabb3ContainsPoint(a, p) || aabb3ContainsPoint(b, p)) ==> aabb3ContainsPoint(u, p))
+  let a = aabb3(ax0, ay0, az0, ax1, ay1, az1);
+  let b = aabb3(bx0, by0, bz0, bx1, by1, bz1);
+  let u = aabb3Union(a, b);
+  let p = vec3(px, py, pz);
+  aabb3Overlaps(a, a)
+    && (aabb3Overlaps(a, b) == aabb3Overlaps(b, a))
+    && ((aabb3ContainsPoint(a, p) || aabb3ContainsPoint(b, p)) ==> aabb3ContainsPoint(u, p))
 }
 
 /// `aabb3ExpandPoint(b, p)` always contains both `p` and every point originally inside `b`.
 pub verified def verifyAabb3ExpandPoint(
-    x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float,
-    px: Float, py: Float, pz: Float,
-    qx: Float, qy: Float, qz: Float
+  x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float,
+  px: Float, py: Float, pz: Float,
+  qx: Float, qy: Float, qz: Float
 ): Bool
-    requires x0 <= x1 && y0 <= y1 && z0 <= z1
-    ensures ok -> ok
+  requires x0 <= x1 && y0 <= y1 && z0 <= z1
+  ensures ok -> ok
 = {
-    let b = aabb3(x0, y0, z0, x1, y1, z1);
-    let p = vec3(px, py, pz);
-    let q = vec3(qx, qy, qz);
-    let e = aabb3ExpandPoint(b, p);
-    aabb3ContainsPoint(e, p) && (aabb3ContainsPoint(b, q) ==> aabb3ContainsPoint(e, q))
+  let b = aabb3(x0, y0, z0, x1, y1, z1);
+  let p = vec3(px, py, pz);
+  let q = vec3(qx, qy, qz);
+  let e = aabb3ExpandPoint(b, p);
+  aabb3ContainsPoint(e, p) && (aabb3ContainsPoint(b, q) ==> aabb3ContainsPoint(e, q))
 }
 
 /// Circle & Sphere overlap symmetry and reflexivity for non-negative radii.
 pub verified def verifyCircleSphereSymmetry(
-    ax: Float, ay: Float, az: Float, ar: Float,
-    bx: Float, by: Float, bz: Float, br: Float
+  ax: Float, ay: Float, az: Float, ar: Float,
+  bx: Float, by: Float, bz: Float, br: Float
 ): Bool
-    requires ar >= 0.0 && br >= 0.0
-    ensures ok -> ok
+  requires ar >= 0.0 && br >= 0.0
+  ensures ok -> ok
 = {
-    let ca = circle(ax, ay, ar);
-    let cb = circle(bx, by, br);
-    let sa = sphere(vec3(ax, ay, az), ar);
-    let sb = sphere(vec3(bx, by, bz), br);
-    circleOverlaps(ca, ca)
-        && (circleOverlaps(ca, cb) == circleOverlaps(cb, ca))
-        && sphereOverlaps(sa, sa)
-        && (sphereOverlaps(sa, sb) == sphereOverlaps(sb, sa))
+  let ca = circle(ax, ay, ar);
+  let cb = circle(bx, by, br);
+  let sa = sphere(vec3(ax, ay, az), ar);
+  let sb = sphere(vec3(bx, by, bz), br);
+  circleOverlaps(ca, ca)
+    && (circleOverlaps(ca, cb) == circleOverlaps(cb, ca))
+    && sphereOverlaps(sa, sa)
+    && (sphereOverlaps(sa, sb) == sphereOverlaps(sb, sa))
 }
 
 /// If a circle's center lies inside `Aabb2` (with `radius >= 0`), `circleAabb2Overlaps` MUST hold;
 /// symmetrically for 3D `Sphere` inside `Aabb3`.
 pub verified def verifyCenterInsideBoxOverlaps(
-    cx: Float, cy: Float, cz: Float, r: Float,
-    x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float
+  cx: Float, cy: Float, cz: Float, r: Float,
+  x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float
 ): Bool
-    requires r >= 0.0 && x0 <= x1 && y0 <= y1 && z0 <= z1
-    ensures ok -> ok
+  requires r >= 0.0 && x0 <= x1 && y0 <= y1 && z0 <= z1
+  ensures ok -> ok
 = {
-    let b2 = aabb2(x0, y0, x1, y1);
-    let b3 = aabb3(x0, y0, z0, x1, y1, z1);
-    let c = circle(cx, cy, r);
-    let s = sphere(vec3(cx, cy, cz), r);
-    (aabb2ContainsPoint(b2, cx, cy) ==> circleAabb2Overlaps(c, b2))
-        && (aabb3ContainsPoint(b3, vec3(cx, cy, cz)) ==> sphereAabb3Overlaps(s, b3))
+  let b2 = aabb2(x0, y0, x1, y1);
+  let b3 = aabb3(x0, y0, z0, x1, y1, z1);
+  let c = circle(cx, cy, r);
+  let s = sphere(vec3(cx, cy, cz), r);
+  (aabb2ContainsPoint(b2, cx, cy) ==> circleAabb2Overlaps(c, b2))
+    && (aabb3ContainsPoint(b3, vec3(cx, cy, cz)) ==> sphereAabb3Overlaps(s, b3))
 }
 
 /// 1D ray-slab intersection interval soundness:
@@ -128,26 +128,26 @@ pub verified def verifyCenterInsideBoxOverlaps(
 ///    it MUST hit with `r.tMin == 0.0`.
 /// 3. If `d == 0.0` and origin is outside `[lo, hi]`, it MUST miss.
 pub verified def verifySlabUpdateSoundness(
-    o: Float, d: Float, lo: Float, hi: Float, tMin0: Float, tMax0: Float
+  o: Float, d: Float, lo: Float, hi: Float, tMin0: Float, tMax0: Float
 ): Bool
-    requires lo <= hi && tMin0 >= 0.0 && tMin0 <= tMax0
-    ensures ok -> ok
+  requires lo <= hi && tMin0 >= 0.0 && tMin0 <= tMax0
+  ensures ok -> ok
 = {
-    let s = slabUpdate(o, d, lo, hi, tMin0, tMax0);
-    let narrowOk = s.hit ==> (tMin0 <= s.tMin && s.tMin <= s.tMax && s.tMax <= tMax0);
-    let parallelMissOk = (d == 0.0 && (o < lo || o > hi)) ==> !s.hit;
-    let insideOk = (tMin0 == 0.0 && o >= lo && o <= hi) ==> (s.hit && s.tMin == 0.0);
-    narrowOk && parallelMissOk && insideOk
+  let s = slabUpdate(o, d, lo, hi, tMin0, tMax0);
+  let narrowOk = s.hit ==> (tMin0 <= s.tMin && s.tMin <= s.tMax && s.tMax <= tMax0);
+  let parallelMissOk = (d == 0.0 && (o < lo || o > hi)) ==> !s.hit;
+  let insideOk = (tMin0 == 0.0 && o >= lo && o <= hi) ==> (s.hit && s.tMin == 0.0);
+  narrowOk && parallelMissOk && insideOk
 }
 
 /// Clamping a segment parameter `t` into `[0, 1]` yields a convex combination strictly
 /// bounded by `[min(a, b), max(a, b)]` along any coordinate axis.
 pub verified def verifySegmentConvexBounds(a: Float, b: Float, rawT: Float): Bool
-    ensures ok -> ok
+  ensures ok -> ok
 = {
-    let t = clampUnitParam(rawT);
-    let p = a + (b - a) * t;
-    let lo = if (a <= b) a else b;
-    let hi = if (a >= b) a else b;
-    p >= lo && p <= hi
+  let t = clampUnitParam(rawT);
+  let p = a + (b - a) * t;
+  let lo = if (a <= b) a else b;
+  let hi = if (a >= b) a else b;
+  p >= lo && p <= hi
 }

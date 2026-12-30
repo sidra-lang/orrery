@@ -7,20 +7,20 @@ use three.host.webGpuHost
 use carafe.paint.FrameBuffers
 use orrery.view.audio.{AudioHost, AudioEvent}
 use roguelike.app.{
-    RoguelikeApp, rlAppCreate, rlAppResize, rlAppKeyDown, rlAppKeyUp,
-    rlAppPointerMove, rlAppPointerDown, rlAppPointerUp,
-    rlAppStepAndRender, rlAppVerifyReplayEquivalence
+  RoguelikeApp, rlAppCreate, rlAppResize, rlAppKeyDown, rlAppKeyUp,
+  rlAppPointerMove, rlAppPointerDown, rlAppPointerUp,
+  rlAppStepAndRender, rlAppVerifyReplayEquivalence
 }
 
 extern "orrery_web_measure_text" def webMeasureText(
-    text: String, familyId: Int32, sizePx: Float32, weight: Int32
+  text: String, familyId: Int32, sizePx: Float32, weight: Int32
 ): Float32
 
 extern "orrery_web_hud_present" def webHudPresent(
-    ops: MutArray Int32, opCount: Int32,
-    f32s: MutArray Float32, f32Count: Int32,
-    i32s: MutArray Int32, i32Count: Int32,
-    strs: MutArray String, strCount: Int32
+  ops: MutArray Int32, opCount: Int32,
+  f32s: MutArray Float32, f32Count: Int32,
+  i32s: MutArray Int32, i32Count: Int32,
+  strs: MutArray String, strCount: Int32
 ): Void
 
 extern "orrery_web_audio_play" def webAudioPlay(clip: String, gain: Float, pitch: Float, pan: Float): Void
@@ -30,74 +30,74 @@ extern "orrery_web_audio_stop" def webAudioStop(): Void
 def gApp: Cell (Option RoguelikeApp) = cell None
 
 def makeWebAudioHost(): AudioHost = AudioHost {
-    backendName: "webaudio",
-    onPlay: (ev: AudioEvent) -> {
-        if (!ev.dropped && ev.effectiveGain > 0.0) {
-            webAudioPlay(ev.clip, ev.effectiveGain, ev.pitch, ev.pan)
-        }
-    },
-    onStopAll: () -> webAudioStop(),
-    onSetMaster: (v: Float) -> webAudioSetMaster(v),
+  backendName: "webaudio",
+  onPlay: (ev: AudioEvent) -> {
+    if (!ev.dropped && ev.effectiveGain > 0.0) {
+      webAudioPlay(ev.clip, ev.effectiveGain, ev.pitch, ev.pan)
+    }
+  },
+  onStopAll: () -> webAudioStop(),
+  onSetMaster: (v: Float) -> webAudioSetMaster(v),
 }
 
 def presentHudOpt(fbOpt: Option FrameBuffers): Void = match fbOpt {
-    Some(fb) -> webHudPresent(
-        fb.ops, intToI32(fb.opCount),
-        fb.f32s, intToI32(fb.f32Count),
-        fb.i32s, intToI32(fb.i32Count),
-        fb.strs, intToI32(fb.strCount)
-    ),
-    None -> (),
+  Some(fb) -> webHudPresent(
+    fb.ops, intToI32(fb.opCount),
+    fb.f32s, intToI32(fb.f32Count),
+    fb.i32s, intToI32(fb.i32Count),
+    fb.strs, intToI32(fb.strCount)
+  ),
+  None -> (),
 }
 
 pub def orrery_web_init(w: Float, h: Float): Void = {
-    let gpuHost = webGpuHost();
-    let app = rlAppCreate(
-        42, w, h, gpuHost, makeWebAudioHost(),
-        Some((txt, fid, sz, wt) -> f32ToFloat(webMeasureText(txt, intToI32(fid), floatToF32(sz), intToI32(wt))))
-    );
-    gApp <- Some(app);
-    presentHudOpt(rlAppStepAndRender(app, 0.0166667))
+  let gpuHost = webGpuHost();
+  let app = rlAppCreate(
+    42, w, h, gpuHost, makeWebAudioHost(),
+    Some((txt, fid, sz, wt) -> f32ToFloat(webMeasureText(txt, intToI32(fid), floatToF32(sz), intToI32(wt))))
+  );
+  gApp <- Some(app);
+  presentHudOpt(rlAppStepAndRender(app, 0.0166667))
 }
 
 pub def orrery_web_resize(w: Float, h: Float): Void = match @gApp {
-    Some(app) -> rlAppResize(app, w, h),
-    None -> (),
+  Some(app) -> rlAppResize(app, w, h),
+  None -> (),
 }
 
 pub def orrery_web_step(dt: Float): Void = match @gApp {
-    Some(app) -> presentHudOpt(rlAppStepAndRender(app, dt)),
-    None -> (),
+  Some(app) -> presentHudOpt(rlAppStepAndRender(app, dt)),
+  None -> (),
 }
 
 pub def orrery_web_key_down(key: String): Void = match @gApp {
-    Some(app) -> rlAppKeyDown(app, key),
-    None -> (),
+  Some(app) -> rlAppKeyDown(app, key),
+  None -> (),
 }
 
 pub def orrery_web_key_up(key: String): Void = match @gApp {
-    Some(app) -> rlAppKeyUp(app, key),
-    None -> (),
+  Some(app) -> rlAppKeyUp(app, key),
+  None -> (),
 }
 
 pub def orrery_web_pointer_move(x: Float, y: Float): Void = match @gApp {
-    Some(app) -> rlAppPointerMove(app, x, y),
-    None -> (),
+  Some(app) -> rlAppPointerMove(app, x, y),
+  None -> (),
 }
 
 pub def orrery_web_pointer_down(x: Float, y: Float, btn: Int32): Void = match @gApp {
-    Some(app) -> rlAppPointerDown(app, x, y, i32ToInt(btn)),
-    None -> (),
+  Some(app) -> rlAppPointerDown(app, x, y, i32ToInt(btn)),
+  None -> (),
 }
 
 pub def orrery_web_pointer_up(x: Float, y: Float, btn: Int32): Void = match @gApp {
-    Some(app) -> rlAppPointerUp(app, x, y, i32ToInt(btn)),
-    None -> (),
+  Some(app) -> rlAppPointerUp(app, x, y, i32ToInt(btn)),
+  None -> (),
 }
 
 pub def orrery_web_replay_ok(): Int32 = match @gApp {
-    Some(app) -> if (rlAppVerifyReplayEquivalence(app)) 1i32 else 0i32,
-    None -> 0i32,
+  Some(app) -> if (rlAppVerifyReplayEquivalence(app)) 1i32 else 0i32,
+  None -> 0i32,
 }
 
 pub def main(): Void = ()

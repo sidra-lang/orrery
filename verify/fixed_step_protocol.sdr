@@ -13,40 +13,40 @@
 use orrery.sim.world.accumAdvance
 
 data AccumProtoState {
-    accumUnits: Int,
-    totalTicks: Int,
-    totalInputUnits: Int,
-    everClamped: Bool,
-    lastSteps: Int,
+  accumUnits: Int,
+  totalTicks: Int,
+  totalInputUnits: Int,
+  everClamped: Bool,
+  lastSteps: Int,
 } : Eq
 
 def protocolInit(): AccumProtoState = AccumProtoState {
-    accumUnits: 0,
-    totalTicks: 0,
-    totalInputUnits: 0,
-    everClamped: false,
-    lastSteps: 0,
+  accumUnits: 0,
+  totalTicks: 0,
+  totalInputUnits: 0,
+  everClamped: false,
+  lastSteps: 0,
 }
 
 def protocolStep_frame(p: AccumProtoState, deltaUnits: Int): AccumProtoState
-    requires deltaUnits >= 0 && deltaUnits <= 20000
-    requires p.totalTicks >= 0 && p.totalTicks <= 1000000
-    requires p.totalInputUnits >= 0 && p.totalInputUnits <= 1000000000
+  requires deltaUnits >= 0 && deltaUnits <= 20000
+  requires p.totalTicks >= 0 && p.totalTicks <= 1000000
+  requires p.totalInputUnits >= 0 && p.totalInputUnits <= 1000000000
 = {
-    let res = accumAdvance(p.accumUnits, deltaUnits, 1000, 8);
-    AccumProtoState {
-        accumUnits: res.nextAccum,
-        totalTicks: p.totalTicks + res.steps,
-        totalInputUnits: p.totalInputUnits + deltaUnits,
-        everClamped: p.everClamped || res.clamped,
-        lastSteps: res.steps,
-    }
+  let res = accumAdvance(p.accumUnits, deltaUnits, 1000, 8);
+  AccumProtoState {
+    accumUnits: res.nextAccum,
+    totalTicks: p.totalTicks + res.steps,
+    totalInputUnits: p.totalInputUnits + deltaUnits,
+    everClamped: p.everClamped || res.clamped,
+    lastSteps: res.steps,
+  }
 }
 
 def protocolInvariant(p: AccumProtoState): Bool =
-    p.accumUnits >= 0
-        && p.accumUnits < 1000
-        && p.lastSteps >= 0
-        && p.lastSteps <= 8
-        && p.totalTicks >= 0
-        && (!p.everClamped ==> (p.totalInputUnits == p.totalTicks * 1000 + p.accumUnits))
+  p.accumUnits >= 0
+  && p.accumUnits < 1000
+  && p.lastSteps >= 0
+  && p.lastSteps <= 8
+  && p.totalTicks >= 0
+  && (!p.everClamped ==> (p.totalInputUnits == p.totalTicks * 1000 + p.accumUnits))

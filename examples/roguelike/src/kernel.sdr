@@ -24,24 +24,24 @@ pub def RL_MIN_DASH_CD: Int = 18
 
 /// Clamp HP strictly into `[0, maxHp]`.
 pub verified def rlClampHp(hp: Int, maxHp: Int): Int
-    requires maxHp >= 1 && maxHp <= 500
-    ensures r -> r >= 0 && r <= maxHp
-        && ((hp >= 0 && hp <= maxHp) ==> r == hp)
-= if (hp < 0) 0 else if (hp > maxHp) maxHp else hp
+  requires maxHp >= 1 && maxHp <= 500
+  ensures r -> r >= 0 && r <= maxHp
+  && ((hp >= 0 && hp <= maxHp) ==> r == hp)
+  = if (hp < 0) 0 else if (hp > maxHp) maxHp else hp
 
 /// Apply damage respecting invulnerability frames (`invulnTicks > 0` blocks all damage).
 /// Guarantees `0 <= nextHp <= hp <= maxHp` and strict decrease when vulnerable and `dmg > 0 && hp > 0`.
 pub verified def rlApplyDamage(hp: Int, maxHp: Int, dmg: Int, invulnTicks: Int): Int
-    requires maxHp >= 1 && maxHp <= 500
-    requires hp >= 0 && hp <= maxHp
-    requires dmg >= 0 && dmg <= 1000
-    requires invulnTicks >= 0
-    ensures r -> r >= 0 && r <= hp && r <= maxHp
-        && (invulnTicks > 0 ==> r == hp)
-        && ((invulnTicks == 0 && dmg == 0) ==> r == hp)
-        && ((invulnTicks == 0 && dmg > 0 && hp > 0) ==> r < hp)
-        && ((invulnTicks == 0 && dmg >= hp) ==> r == 0)
-= if (invulnTicks > 0 || dmg <= 0) {
+  requires maxHp >= 1 && maxHp <= 500
+  requires hp >= 0 && hp <= maxHp
+  requires dmg >= 0 && dmg <= 1000
+  requires invulnTicks >= 0
+  ensures r -> r >= 0 && r <= hp && r <= maxHp
+  && (invulnTicks > 0 ==> r == hp)
+  && ((invulnTicks == 0 && dmg == 0) ==> r == hp)
+  && ((invulnTicks == 0 && dmg > 0 && hp > 0) ==> r < hp)
+  && ((invulnTicks == 0 && dmg >= hp) ==> r == 0)
+  = if (invulnTicks > 0 || dmg <= 0) {
     hp
   } else {
     rlClampHp(hp - dmg, maxHp)
@@ -49,32 +49,32 @@ pub verified def rlApplyDamage(hp: Int, maxHp: Int, dmg: Int, invulnTicks: Int):
 
 /// Apply healing clamped strictly at `maxHp`.
 pub verified def rlApplyHeal(hp: Int, maxHp: Int, amount: Int): Int
-    requires maxHp >= 1 && maxHp <= 500
-    requires hp >= 0 && hp <= maxHp
-    requires amount >= 0 && amount <= 500
-    ensures r -> r >= hp && r <= maxHp
-        && ((hp + amount <= maxHp) ==> r == hp + amount)
-        && ((hp + amount >= maxHp) ==> r == maxHp)
-= rlClampHp(hp + amount, maxHp)
+  requires maxHp >= 1 && maxHp <= 500
+  requires hp >= 0 && hp <= maxHp
+  requires amount >= 0 && amount <= 500
+  ensures r -> r >= hp && r <= maxHp
+  && ((hp + amount <= maxHp) ==> r == hp + amount)
+  && ((hp + amount >= maxHp) ==> r == maxHp)
+  = rlClampHp(hp + amount, maxHp)
 
 /// Monotonically tick any cooldown/invulnerability/hitstop counter down toward `0`.
 pub verified def rlTickTimer(rem: Int): Int
-    requires rem >= 0 && rem <= 100000
-    ensures r -> r >= 0 && r <= rem
-        && (rem == 0 ==> r == 0)
-        && (rem > 0 ==> r == rem - 1)
-= if (rem > 0) rem - 1 else 0
+  requires rem >= 0 && rem <= 100000
+  ensures r -> r >= 0 && r <= rem
+  && (rem == 0 ==> r == 0)
+  && (rem > 0 ==> r == rem - 1)
+  = if (rem > 0) rem - 1 else 0
 
 /// Verified dash trigger gate: allowed iff active play, alive, and cooldown ready.
 pub verified def rlCanDash(dashCd: Int, phaseCode: Int, hp: Int): Bool
-    requires dashCd >= 0 && hp >= 0
-    ensures r -> r <==> (dashCd == 0 && phaseCode == 0 && hp > 0)
+  requires dashCd >= 0 && hp >= 0
+  ensures r -> r <==> (dashCd == 0 && phaseCode == 0 && hp > 0)
 = dashCd == 0 && phaseCode == 0 && hp > 0
 
 /// Verified attack trigger gate: allowed iff active play, alive, and cooldown ready.
 pub verified def rlCanAttack(attackCd: Int, phaseCode: Int, hp: Int): Bool
-    requires attackCd >= 0 && hp >= 0
-    ensures r -> r <==> (attackCd == 0 && phaseCode == 0 && hp > 0)
+  requires attackCd >= 0 && hp >= 0
+  ensures r -> r <==> (attackCd == 0 && phaseCode == 0 && hp > 0)
 = attackCd == 0 && phaseCode == 0 && hp > 0
 
 // ============================================================================
@@ -83,11 +83,11 @@ pub verified def rlCanAttack(attackCd: Int, phaseCode: Int, hp: Int): Bool
 
 /// Deterministic wave enemy budget (`3 <= count <= 18` for every `wave >= 1`).
 pub verified def rlWaveEnemyCount(wave: Int): Int
-    requires wave >= 1 && wave <= 1000
-    ensures r -> r >= 3 && r <= 18
+  requires wave >= 1 && wave <= 1000
+  ensures r -> r >= 3 && r <= 18
 = {
-    let raw = 2 + wave * 2;
-    if (raw < 3) 3 else if (raw > 18) 18 else raw
+  let raw = 2 + wave * 2;
+  if (raw < 3) 3 else if (raw > 18) 18 else raw
 }
 
 /// Pure phase transition at end of a combat tick.
@@ -95,13 +95,13 @@ pub verified def rlWaveEnemyCount(wave: Int): Int
 /// - `Playing (0)` with `aliveEnemies == 0 && hp > 0` enters `UpgradeDraft (1)`.
 /// - Otherwise retains current phase.
 pub verified def rlNextPhaseOnTick(phaseCode: Int, aliveEnemies: Int, hp: Int): Int
-    requires phaseCode >= 0 && phaseCode <= 2
-    requires aliveEnemies >= 0 && hp >= 0
-    ensures r -> r >= 0 && r <= 2
-        && (hp == 0 ==> r == 2)
-        && ((phaseCode == 0 && hp > 0 && aliveEnemies == 0) ==> r == 1)
-        && ((phaseCode == 0 && hp > 0 && aliveEnemies > 0) ==> r == 0)
-= if (hp == 0) {
+  requires phaseCode >= 0 && phaseCode <= 2
+  requires aliveEnemies >= 0 && hp >= 0
+  ensures r -> r >= 0 && r <= 2
+  && (hp == 0 ==> r == 2)
+  && ((phaseCode == 0 && hp > 0 && aliveEnemies == 0) ==> r == 1)
+  && ((phaseCode == 0 && hp > 0 && aliveEnemies > 0) ==> r == 0)
+  = if (hp == 0) {
     2
   } else if (phaseCode == 0 && aliveEnemies == 0) {
     1
@@ -111,33 +111,33 @@ pub verified def rlNextPhaseOnTick(phaseCode: Int, aliveEnemies: Int, hp: Int): 
 
 /// Verified upgrade choice admission (`phase == UpgradeDraft && 0 <= choiceIdx < 3`).
 pub verified def rlCanPickUpgrade(phaseCode: Int, choiceIdx: Int): Bool
-    ensures r -> r <==> (phaseCode == 1 && choiceIdx >= 0 && choiceIdx < 3)
+  ensures r -> r <==> (phaseCode == 1 && choiceIdx >= 0 && choiceIdx < 3)
 = phaseCode == 1 && choiceIdx >= 0 && choiceIdx < 3
 
 /// Verified modal-open predicate: UpgradeDraft and GameOver strictly hold modal focus.
 pub verified def rlModalOpenForPhase(phaseCode: Int): Bool
-    requires phaseCode >= 0 && phaseCode <= 2
-    ensures r -> r <==> (phaseCode != 0)
+  requires phaseCode >= 0 && phaseCode <= 2
+  ensures r -> r <==> (phaseCode != 0)
 = phaseCode != 0
 
 /// Verified upgrade stat clamps (prevent overflow, zero cooldowns, or negative stats).
 pub verified def rlUpgradeMaxHp(maxHp: Int, bonus: Int): Int
-    requires maxHp >= 100 && maxHp <= 500
-    requires bonus >= 0 && bonus <= 100
-    ensures r -> r >= maxHp && r <= 500
+  requires maxHp >= 100 && maxHp <= 500
+  requires bonus >= 0 && bonus <= 100
+  ensures r -> r >= maxHp && r <= 500
 = if (maxHp + bonus > 500) 500 else maxHp + bonus
 
 pub verified def rlUpgradeCooldown(curCd: Int, delta: Int, minCd: Int): Int
-    requires minCd >= 1 && minCd <= 120
-    requires curCd >= minCd && curCd <= 240
-    requires delta >= 0 && delta <= 60
-    ensures r -> r >= minCd && r <= curCd
+  requires minCd >= 1 && minCd <= 120
+  requires curCd >= minCd && curCd <= 240
+  requires delta >= 0 && delta <= 60
+  ensures r -> r >= minCd && r <= curCd
 = if (curCd - delta < minCd) minCd else curCd - delta
 
 pub verified def rlUpgradeDamage(curDmg: Int, bonus: Int): Int
-    requires curDmg >= 1 && curDmg <= 500
-    requires bonus >= 0 && bonus <= 100
-    ensures r -> r >= curDmg && r <= 500
+  requires curDmg >= 1 && curDmg <= 500
+  requires bonus >= 0 && bonus <= 100
+  ensures r -> r >= curDmg && r <= 500
 = if (curDmg + bonus > 500) 500 else curDmg + bonus
 
 // ============================================================================
@@ -147,10 +147,10 @@ pub verified def rlUpgradeDamage(curDmg: Int, bonus: Int): Int
 /// Clamp an entity axis coordinate strictly inside `[-limit, +limit]` (`limit = halfExtent - radius`),
 /// scrubbing any NaN/Inf to `0.0`.
 pub verified def rlClampArenaCoord(pos: Float, halfExtent: Float, radius: Float): Float
-    requires isFinite(halfExtent) && isFinite(radius)
-    requires radius >= 0.0 && halfExtent > radius && halfExtent <= 100.0
-    ensures r -> isFinite(r) && r >= -(halfExtent - radius) && r <= (halfExtent - radius)
+  requires isFinite(halfExtent) && isFinite(radius)
+  requires radius >= 0.0 && halfExtent > radius && halfExtent <= 100.0
+  ensures r -> isFinite(r) && r >= -(halfExtent - radius) && r <= (halfExtent - radius)
 = {
-    let lim = halfExtent - radius;
-    clampFloat(pos, -lim, lim)
+  let lim = halfExtent - radius;
+  clampFloat(pos, -lim, lim)
 }

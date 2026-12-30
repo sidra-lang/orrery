@@ -9,51 +9,51 @@ use orrery.view.viewport.edgeInsideTri
 
 /// NDC x in `[-1, 1]` maps strictly into `[0, width]`.
 verified def spec_ndc_to_screen_x_bounds(ndcX: Float, width: Int): Float
-    requires width >= 1 && width <= 4096
-    requires ndcX >= -1.0 && ndcX <= 1.0
-    ensures r -> r >= 0.0 && r <= intToFloat(width)
+  requires width >= 1 && width <= 4096
+  requires ndcX >= -1.0 && ndcX <= 1.0
+  ensures r -> r >= 0.0 && r <= intToFloat(width)
 = ndcToScreenX(ndcX, width)
 
 /// NDC x == 0 maps strictly to the horizontal center `width * 0.5`.
 verified def spec_ndc_to_screen_x_center(width: Int): Float
-    requires width >= 1 && width <= 4096
-    ensures r -> r == intToFloat(width) * 0.5
+  requires width >= 1 && width <= 4096
+  ensures r -> r == intToFloat(width) * 0.5
 = ndcToScreenX(0.0, width)
 
 /// NDC y in `[-1, 1]` maps strictly into `[0, height]` with inverted screen Y.
 verified def spec_ndc_to_screen_y_bounds(ndcY: Float, height: Int): Float
-    requires height >= 1 && height <= 4096
-    requires ndcY >= -1.0 && ndcY <= 1.0
-    ensures r -> r >= 0.0 && r <= intToFloat(height)
+  requires height >= 1 && height <= 4096
+  requires ndcY >= -1.0 && ndcY <= 1.0
+  ensures r -> r >= 0.0 && r <= intToFloat(height)
 = ndcToScreenY(ndcY, height)
 
 /// NDC y == +1 maps to top edge (0.0); NDC y == -1 maps to bottom edge (height).
 verified def spec_ndc_to_screen_y_flip(height: Int): Bool
-    requires height >= 1 && height <= 4096
-    ensures ok -> ok
+  requires height >= 1 && height <= 4096
+  ensures ok -> ok
 = ndcToScreenY(1.0, height) == 0.0 && ndcToScreenY(-1.0, height) == intToFloat(height)
 
 /// Linear distance fog is monotonically non-decreasing in `[0.0, 1.0]`.
 verified def spec_fog_monotone(d1: Float, d2: Float, startD: Float, endD: Float): Bool
-    requires startD < endD
-    requires d1 <= d2
-    ensures ok -> ok
+  requires startD < endD
+  requires d1 <= d2
+  ensures ok -> ok
 = {
-    let f1 = fogFactorLinear(d1, startD, endD);
-    let f2 = fogFactorLinear(d2, startD, endD);
-    f1 >= 0.0 && f1 <= 1.0 && f2 >= 0.0 && f2 <= 1.0 && f1 <= f2
+  let f1 = fogFactorLinear(d1, startD, endD);
+  let f2 = fogFactorLinear(d2, startD, endD);
+  f1 >= 0.0 && f1 <= 1.0 && f2 >= 0.0 && f2 <= 1.0 && f1 <= f2
 }
 
 /// Depth test enforces strict nearer-wins ordering inside `[0, 1]`.
 verified def spec_depth_test_strict(zNew: Float, zCur: Float): Bool
-    requires zNew >= 0.0 && zNew <= 1.0
-    ensures ok -> ok
+  requires zNew >= 0.0 && zNew <= 1.0
+  ensures ok -> ok
 = {
-    let pass = depthTestPass(zNew, zCur);
-    pass <==> (zNew < zCur)
+  let pass = depthTestPass(zNew, zCur);
+  pass <==> (zNew < zCur)
 }
 
 /// Triangle edge-function containment is invariant under simultaneous sign flip (CW <-> CCW).
 verified def spec_edge_inside_winding_invariant(e0: Float, e1: Float, e2: Float): Bool
-    ensures ok -> ok
+  ensures ok -> ok
 = edgeInsideTri(e0, e1, e2) == edgeInsideTri(-e0, -e1, -e2)

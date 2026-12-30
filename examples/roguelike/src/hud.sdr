@@ -10,24 +10,24 @@ use std.option.{Option, Some, None}
 use std.control.{(|>)}
 use std.str.{intToStr}
 use carafe.{
-    Signal, signal, get, setEq,
-    Color, hex, rgba, transparent,
-    col, row, stack, emptyBox, spacer, text, when,
-    fill, fillW, fillH, width, height, minWidth, minHeight,
-    pad, padXY, padTRBL, gap,
-    alignStart, alignMid, alignEnd, alignStretch,
-    justifyStart, justifyMid, justifyEnd, justifyBetween,
-    bg, hoverBg, activeBg, border, radius,
-    size, weight, bold, mono, tabularNums, wrap, ink,
-    onClick, cursor, CursorPointer, pointerPassThrough, testId,
-    Runtime, HostBridge, CoreThemeHooks, registerCoreThemeHooks, headlessHost,
-    runtimeCreate, runtimeStepFrame, runtimeForceFrame,
-    runtimePointerMove, runtimePointerDown, runtimePointerUp
+  Signal, signal, get, setEq,
+  Color, hex, rgba, transparent,
+  col, row, stack, emptyBox, spacer, text, when,
+  fill, fillW, fillH, width, height, minWidth, minHeight,
+  pad, padXY, padTRBL, gap,
+  alignStart, alignMid, alignEnd, alignStretch,
+  justifyStart, justifyMid, justifyEnd, justifyBetween,
+  bg, hoverBg, activeBg, border, radius,
+  size, weight, bold, mono, tabularNums, wrap, ink,
+  onClick, cursor, CursorPointer, pointerPassThrough, testId,
+  Runtime, HostBridge, CoreThemeHooks, registerCoreThemeHooks, headlessHost,
+  runtimeCreate, runtimeStepFrame, runtimeForceFrame,
+  runtimePointerMove, runtimePointerDown, runtimePointerUp
 }
 use carafe.paint.FrameBuffers
 use orrery.view.hud_model.{
-    HudPhase, HudPlaying, HudUpgradeDraft, HudGameOver,
-    HudUpgradeCard, HudDebugSnapshot, HudSnapshot, defaultHudSnapshot
+  HudPhase, HudPlaying, HudUpgradeDraft, HudGameOver,
+  HudUpgradeCard, HudDebugSnapshot, HudSnapshot, defaultHudSnapshot
 }
 
 // ============================================================================
@@ -54,77 +54,77 @@ def colDanger(): Color = hex(0xFB7185)
 // ============================================================================
 
 pub data HudCallbacks {
-    onPickUpgrade: (Int) -> Void,
-    onRestart: () -> Void,
-    onToggleCamera: () -> Void,
-    onToggleDebug: () -> Void,
+  onPickUpgrade: (Int) -> Void,
+  onRestart: () -> Void,
+  onToggleCamera: () -> Void,
+  onToggleDebug: () -> Void,
 }
 
 pub opaque data RoguelikeHud {
-    rt: Runtime,
-    snapSig: Signal HudSnapshot,
-    lastFrame: Cell (Option FrameBuffers),
-    lastW: Cell Float,
-    lastH: Cell Float,
+  rt: Runtime,
+  snapSig: Signal HudSnapshot,
+  lastFrame: Cell (Option FrameBuffers),
+  lastW: Cell Float,
+  lastH: Cell Float,
 }
 
 def upgradeCardAt(cards: List HudUpgradeCard, idx: Int): Option HudUpgradeCard = {
-    let cur = cell cards;
-    let out: Cell (Option HudUpgradeCard) = cell None;
-    while (true) {
-        match @cur {
-            Nil -> break,
-            Cons(c, rest) -> {
-                if (c.slotIndex == idx) { out <- Some(c); break };
-                cur <- rest
-            },
-        }
-    };
-    @out
+  let cur = cell cards;
+  let out: Cell (Option HudUpgradeCard) = cell None;
+  while (true) {
+    match @cur {
+      Nil -> break,
+      Cons(c, rest) -> {
+        if (c.slotIndex == idx) { out <- Some(c); break };
+        cur <- rest
+      },
+    }
+  };
+  @out
 }
 
 def renderUpgradeCard(snapSig: Signal HudSnapshot, slotIdx: Int, onPick: (Int) -> Void): Void = {
-    let _ = col(() -> {
-        let _ = row(() -> {
-            let _ = row(() -> {
-                let _ = text(intToStr(slotIdx + 1))
-                    |> mono |> bold |> size(12.0) |> ink(colTextPrimary());
-                ()
-            })
-                |> width(24.0) |> height(22.0) |> radius(4.0)
-                |> bg(rgba(255, 255, 255, 22))
-                |> border(1.0, colHairlineStrong())
-                |> alignMid |> justifyMid;
-            let _ = spacer();
-            let _ = text(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
-                Some(c) -> c.statBadge,
-                None -> "",
-            })
-                |> mono |> bold |> size(11.0)
-                |> ink(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
-                    Some(c) -> hex(c.accentHex),
-                    None -> colTextMuted(),
-                });
-            ()
-        }) |> fillW |> alignMid |> gap(8.0);
-
-        let _ = text(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
-            Some(c) -> c.title,
-            None -> "",
-        })
-            |> bold |> size(17.0) |> ink(colTextPrimary());
-
-        let _ = text(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
-            Some(c) -> c.subtitle,
-            None -> "",
-        })
-            |> size(12.5) |> wrap |> ink(colTextMuted());
-
-        let _ = spacer();
-        let _ = text("CLICK OR PRESS " + intToStr(slotIdx + 1))
-            |> mono |> size(10.5) |> ink(colTextMuted());
+  let _ = col(() -> {
+    let _ = row(() -> {
+      let _ = row(() -> {
+        let _ = text(intToStr(slotIdx + 1))
+          |> mono |> bold |> size(12.0) |> ink(colTextPrimary());
         ()
+      })
+        |> width(24.0) |> height(22.0) |> radius(4.0)
+        |> bg(rgba(255, 255, 255, 22))
+        |> border(1.0, colHairlineStrong())
+        |> alignMid |> justifyMid;
+      let _ = spacer();
+      let _ = text(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
+        Some(c) -> c.statBadge,
+        None -> "",
+      })
+        |> mono |> bold |> size(11.0)
+        |> ink(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
+          Some(c) -> hex(c.accentHex),
+          None -> colTextMuted(),
+        });
+      ()
+    }) |> fillW |> alignMid |> gap(8.0);
+
+    let _ = text(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
+      Some(c) -> c.title,
+      None -> "",
     })
+      |> bold |> size(17.0) |> ink(colTextPrimary());
+
+    let _ = text(() -> match upgradeCardAt(get(snapSig).upgrades, slotIdx) {
+      Some(c) -> c.subtitle,
+      None -> "",
+    })
+      |> size(12.5) |> wrap |> ink(colTextMuted());
+
+    let _ = spacer();
+    let _ = text("CLICK OR PRESS " + intToStr(slotIdx + 1))
+      |> mono |> size(10.5) |> ink(colTextMuted());
+    ()
+  })
     |> width(240.0) |> minHeight(148.0)
     |> pad(16.0) |> gap(8.0) |> radius(8.0)
     |> bg(colModalBg())
@@ -134,324 +134,324 @@ def renderUpgradeCard(snapSig: Signal HudSnapshot, slotIdx: Int, onPick: (Int) -
     |> cursor(CursorPointer)
     |> testId("upgrade-card-" + intToStr(slotIdx))
     |> onClick(() -> onPick(slotIdx));
-    ()
+  ()
 }
 
 /// Create the Carafe HUD `Runtime` with transparent root canvas and custom `FrameBuffers` sink.
 pub def rlHudCreate(
-    initW: Float,
-    initH: Float,
-    cb: HudCallbacks,
-    measureTextFn: Option ((String, Int, Float, Int) -> Float)
+  initW: Float,
+  initH: Float,
+  cb: HudCallbacks,
+  measureTextFn: Option ((String, Int, Float, Int) -> Float)
 ): RoguelikeHud = {
-    // Transparent root canvas so Carafe HUD overlays seamlessly on top of `three.sdr` GPU framebuffer.
-    registerCoreThemeHooks(CoreThemeHooks {
-        isDark: () -> true,
-        setDark: _ -> (),
-        canvas: () -> transparent(),
-        scrollThumb: () -> rgba(255, 255, 255, 48),
-        borderSubtle: () -> colHairline(),
-    });
+  // Transparent root canvas so Carafe HUD overlays seamlessly on top of `three.sdr` GPU framebuffer.
+  registerCoreThemeHooks(CoreThemeHooks {
+    isDark: () -> true,
+    setDark: _ -> (),
+    canvas: () -> transparent(),
+    scrollThumb: () -> rgba(255, 255, 255, 48),
+    borderSubtle: () -> colHairline(),
+  });
 
-    let snapSig = signal(defaultHudSnapshot());
-    let lastFrame: Cell (Option FrameBuffers) = cell None;
-    let baseHost = headlessHost();
-    let hudHost = HostBridge {
-        ..baseHost,
-        measureText: match measureTextFn {
-            Some(f) -> f,
-            None -> baseHost.measureText,
-        },
-        present: (fb: FrameBuffers) -> {
-            lastFrame <- Some(fb);
-            ()
-        },
-    };
+  let snapSig = signal(defaultHudSnapshot());
+  let lastFrame: Cell (Option FrameBuffers) = cell None;
+  let baseHost = headlessHost();
+  let hudHost = HostBridge {
+    ..baseHost,
+    measureText: match measureTextFn {
+      Some(f) -> f,
+      None -> baseHost.measureText,
+    },
+    present: (fb: FrameBuffers) -> {
+      lastFrame <- Some(fb);
+      ()
+    },
+  };
 
-    let rt = runtimeCreate(initW, initH, hudHost, () -> {
-        let _ = stack(() -> {
-            // Layer 1: Passive gameplay HUD shell (top bar + bottom keybind bar)
-            let _ = col(() -> {
-                // Top Bar: Left = Vitality & Cooldowns, Right = Wave / Score / Mode pills
+  let rt = runtimeCreate(initW, initH, hudHost, () -> {
+    let _ = stack(() -> {
+      // Layer 1: Passive gameplay HUD shell (top bar + bottom keybind bar)
+      let _ = col(() -> {
+        // Top Bar: Left = Vitality & Cooldowns, Right = Wave / Score / Mode pills
+        let _ = row(() -> {
+          // Left Vitality & Cooldowns Card
+          let _ = col(() -> {
+            let _ = row(() -> {
+              let _ = text("HULL") |> mono |> bold |> size(10.5) |> ink(colTextMuted());
+              let _ = spacer();
+              let _ = text(() -> {
+                let s = get(snapSig);
+                intToStr(s.hp) + " / " + intToStr(s.maxHp)
+              }) |> mono |> bold |> tabularNums |> size(12.0) |> ink(colTextPrimary());
+              ()
+            }) |> fillW |> alignMid;
+
+            // HP Progress Bar (204px track)
+            let _ = row(() -> {
+              let _ = emptyBox()
+                |> width(() -> intToFloat(get(snapSig).hpRatioMilli) * 0.204)
+                |> height(7.0) |> radius(3.0)
+                |> bg(() -> if (get(snapSig).hpRatioMilli > 350) colHpGood() else colHpFill());
+              ()
+            }) |> width(204.0) |> height(7.0) |> radius(3.0) |> bg(colTrackBg());
+
+            // Dash & Attack Cooldown Bars
+            let _ = row(() -> {
+              let _ = col(() -> {
+                let _ = text("DASH [SPACE]") |> mono |> size(9.5) |> ink(colTextMuted());
                 let _ = row(() -> {
-                    // Left Vitality & Cooldowns Card
-                    let _ = col(() -> {
-                        let _ = row(() -> {
-                            let _ = text("HULL") |> mono |> bold |> size(10.5) |> ink(colTextMuted());
-                            let _ = spacer();
-                            let _ = text(() -> {
-                                let s = get(snapSig);
-                                intToStr(s.hp) + " / " + intToStr(s.maxHp)
-                            }) |> mono |> bold |> tabularNums |> size(12.0) |> ink(colTextPrimary());
-                            ()
-                        }) |> fillW |> alignMid;
+                  let _ = emptyBox()
+                    |> width(() -> intToFloat(get(snapSig).dashReadyMilli) * 0.096)
+                    |> height(4.0) |> radius(2.0)
+                    |> bg(colDashFill());
+                  ()
+                }) |> width(96.0) |> height(4.0) |> radius(2.0) |> bg(colTrackBg());
+                ()
+              }) |> gap(3.0);
 
-                        // HP Progress Bar (204px track)
-                        let _ = row(() -> {
-                            let _ = emptyBox()
-                                |> width(() -> intToFloat(get(snapSig).hpRatioMilli) * 0.204)
-                                |> height(7.0) |> radius(3.0)
-                                |> bg(() -> if (get(snapSig).hpRatioMilli > 350) colHpGood() else colHpFill());
-                            ()
-                        }) |> width(204.0) |> height(7.0) |> radius(3.0) |> bg(colTrackBg());
-
-                        // Dash & Attack Cooldown Bars
-                        let _ = row(() -> {
-                            let _ = col(() -> {
-                                let _ = text("DASH [SPACE]") |> mono |> size(9.5) |> ink(colTextMuted());
-                                let _ = row(() -> {
-                                    let _ = emptyBox()
-                                        |> width(() -> intToFloat(get(snapSig).dashReadyMilli) * 0.096)
-                                        |> height(4.0) |> radius(2.0)
-                                        |> bg(colDashFill());
-                                    ()
-                                }) |> width(96.0) |> height(4.0) |> radius(2.0) |> bg(colTrackBg());
-                                ()
-                            }) |> gap(3.0);
-
-                            let _ = col(() -> {
-                                let _ = text("SLASH [LMB]") |> mono |> size(9.5) |> ink(colTextMuted());
-                                let _ = row(() -> {
-                                    let _ = emptyBox()
-                                        |> width(() -> intToFloat(get(snapSig).attackReadyMilli) * 0.096)
-                                        |> height(4.0) |> radius(2.0)
-                                        |> bg(colAtkFill());
-                                    ()
-                                }) |> width(96.0) |> height(4.0) |> radius(2.0) |> bg(colTrackBg());
-                                ()
-                            }) |> gap(3.0);
-                            ()
-                        }) |> gap(12.0);
-                        ()
-                    })
-                    |> padXY(12.0, 10.0) |> gap(6.0) |> radius(6.0)
-                    |> bg(colPanelBg()) |> border(1.0, colHairline());
-
-                    let _ = spacer();
-
-                    // Center Wave Banner (only visible when non-empty)
-                    let _ = when(() -> strLen(get(snapSig).bannerText) > 0, () -> {
-                        let _ = row(() -> {
-                            let _ = text(() -> get(snapSig).bannerText)
-                                |> mono |> bold |> size(13.0) |> ink(colTextPrimary());
-                            ()
-                        })
-                        |> padXY(14.0, 7.0) |> radius(5.0)
-                        |> bg(colPanelBg()) |> border(1.0, colHairlineStrong());
-                        ()
-                    });
-
-                    let _ = spacer();
-
-                    // Right Wave / Kills / Score + Interactive Pills
-                    let _ = col(() -> {
-                        let _ = row(() -> {
-                            let _ = col(() -> {
-                                let _ = text("WAVE") |> mono |> size(9.5) |> ink(colTextMuted());
-                                let _ = text(() -> intToStr(get(snapSig).wave))
-                                    |> mono |> bold |> tabularNums |> size(15.0) |> ink(colTextPrimary());
-                                ()
-                            }) |> alignEnd;
-
-                            let _ = col(() -> {
-                                let _ = text("LEFT") |> mono |> size(9.5) |> ink(colTextMuted());
-                                let _ = text(() -> intToStr(get(snapSig).enemiesRemaining))
-                                    |> mono |> bold |> tabularNums |> size(15.0) |> ink(colDanger());
-                                ()
-                            }) |> alignEnd;
-
-                            let _ = col(() -> {
-                                let _ = text("KILLS") |> mono |> size(9.5) |> ink(colTextMuted());
-                                let _ = text(() -> intToStr(get(snapSig).kills))
-                                    |> mono |> bold |> tabularNums |> size(15.0) |> ink(colTextPrimary());
-                                ()
-                            }) |> alignEnd;
-
-                            let _ = col(() -> {
-                                let _ = text("SCORE") |> mono |> size(9.5) |> ink(colTextMuted());
-                                let _ = text(() -> intToStr(get(snapSig).score))
-                                    |> mono |> bold |> tabularNums |> size(15.0) |> ink(colHealthy());
-                                ()
-                            }) |> alignEnd;
-                            ()
-                        })
-                        |> padXY(14.0, 9.0) |> gap(16.0) |> radius(6.0)
-                        |> bg(colPanelBg()) |> border(1.0, colHairline());
-
-                        // Action pills: Camera mode toggle + Argus debug overlay toggle
-                        let _ = row(() -> {
-                            let _ = row(() -> {
-                                let _ = text(() -> get(snapSig).cameraModeLabel + " [C]")
-                                    |> mono |> size(10.5) |> ink(colTextPrimary());
-                                ()
-                            })
-                            |> padXY(9.0, 5.0) |> radius(5.0)
-                            |> bg(colPanelBg()) |> hoverBg(rgba(30, 38, 50, 230))
-                            |> border(1.0, colHairline())
-                            |> cursor(CursorPointer) |> testId("btn-camera-mode")
-                            |> onClick(() -> (cb.onToggleCamera)());
-
-                            let _ = row(() -> {
-                                let _ = text(() -> if (get(snapSig).debug.visible) "ARGUS ON [F3]" else "ARGUS [F3]")
-                                    |> mono |> size(10.5)
-                                    |> ink(() -> if (get(snapSig).debug.visible) colDashFill() else colTextMuted());
-                                ()
-                            })
-                            |> padXY(9.0, 5.0) |> radius(5.0)
-                            |> bg(colPanelBg()) |> hoverBg(rgba(30, 38, 50, 230))
-                            |> border(1.0, colHairline())
-                            |> cursor(CursorPointer) |> testId("btn-argus-debug")
-                            |> onClick(() -> (cb.onToggleDebug)());
-                            ()
-                        }) |> gap(6.0) |> justifyEnd;
-
-                        // Optional Argus Telemetry Debug Panel (toggled with F3)
-                        let _ = when(() -> get(snapSig).debug.visible, () -> {
-                            let _ = col(() -> {
-                                let _ = text("ARGUS TELEMETRY") |> mono |> bold |> size(10.0) |> ink(colDashFill());
-                                let _ = text(() -> {
-                                    let d = get(snapSig).debug;
-                                    "TICK " + intToStr(d.tick) + "  ·  ENT " + intToStr(d.entityCount) + "  ·  FPS " + intToStr(d.fpsInt)
-                                }) |> mono |> tabularNums |> size(10.5) |> ink(colTextPrimary());
-                                let _ = text(() -> "DIGEST " + get(snapSig).debug.digestPrefix)
-                                    |> mono |> size(10.5) |> ink(colTextMuted());
-                                let _ = text(() -> {
-                                    let d = get(snapSig).debug;
-                                    "INPUT " + d.lastInputConsumer + "  ·  SFX " + intToStr(d.audioEmitted)
-                                }) |> mono |> size(10.5) |> ink(colTextMuted());
-                                let _ = text(() -> {
-                                    let d = get(snapSig).debug;
-                                    if (d.feelHealthy) "FEEL: HEALTHY (0 CLIP / 0 OOB / 0 NAN)" else "FEEL: ANOMALY DETECTED"
-                                }) |> mono |> bold |> size(10.0)
-                                   |> ink(() -> if (get(snapSig).debug.feelHealthy) colHealthy() else colDanger());
-                                ()
-                            })
-                            |> padXY(11.0, 8.0) |> gap(3.0) |> radius(6.0)
-                            |> bg(colModalBg()) |> border(1.0, colHairlineStrong())
-                            |> testId("argus-debug-panel");
-                            ()
-                        });
-                        ()
-                    }) |> gap(6.0) |> alignEnd;
-                    ()
-                }) |> fillW |> alignStart;
-
-                let _ = spacer();
-
-                // Bottom-center crisp control legend
+              let _ = col(() -> {
+                let _ = text("SLASH [LMB]") |> mono |> size(9.5) |> ink(colTextMuted());
                 let _ = row(() -> {
-                    let _ = spacer();
-                    let _ = row(() -> {
-                        let _ = text("WASD Move  ·  SPACE Dash (i-frames)  ·  LMB / J Slash+Bolt  ·  C 2.5D/2D  ·  F3 Argus  ·  R Restart")
-                            |> mono |> size(10.5) |> ink(colTextMuted());
-                        ()
-                    })
-                    |> padXY(12.0, 6.0) |> radius(5.0)
-                    |> bg(colPanelBg()) |> border(1.0, colHairline());
-                    let _ = spacer();
-                    ()
-                }) |> fillW;
+                  let _ = emptyBox()
+                    |> width(() -> intToFloat(get(snapSig).attackReadyMilli) * 0.096)
+                    |> height(4.0) |> radius(2.0)
+                    |> bg(colAtkFill());
+                  ()
+                }) |> width(96.0) |> height(4.0) |> radius(2.0) |> bg(colTrackBg());
                 ()
-            }) |> fill |> pad(16.0) |> pointerPassThrough;
-
-            // Layer 2: Upgrade Draft Modal (3-Card Selection)
-            let _ = when(() -> get(snapSig).phase == HudUpgradeDraft, () -> {
-                let _ = col(() -> {
-                    let _ = col(() -> {
-                        let _ = text(() -> "WAVE " + intToStr(get(snapSig).wave) + " CLEARED")
-                            |> mono |> bold |> size(11.5) |> ink(colHealthy());
-                        let _ = text("CHOOSE ONE AUGMENT")
-                            |> bold |> size(22.0) |> ink(colTextPrimary());
-                        let _ = row(() -> {
-                            renderUpgradeCard(snapSig, 0, cb.onPickUpgrade);
-                            renderUpgradeCard(snapSig, 1, cb.onPickUpgrade);
-                            renderUpgradeCard(snapSig, 2, cb.onPickUpgrade);
-                            ()
-                        }) |> gap(14.0) |> alignStretch;
-                        ()
-                    })
-                    |> pad(24.0) |> gap(14.0) |> radius(10.0)
-                    |> alignMid
-                    |> bg(rgba(10, 14, 19, 238))
-                    |> border(1.0, colHairlineStrong())
-                    |> testId("upgrade-modal");
-                    ()
-                }) |> fill |> alignMid |> justifyMid |> bg(colScrimBg());
-                ()
-            }) |> fill;
-
-            // Layer 3: Game Over Modal (Run Summary + Restart)
-            let _ = when(() -> get(snapSig).phase == HudGameOver, () -> {
-                let _ = col(() -> {
-                    let _ = col(() -> {
-                        let _ = text("SIGNAL LOST") |> mono |> bold |> size(11.5) |> ink(colDanger());
-                        let _ = text("RUN ENDED") |> bold |> size(24.0) |> ink(colTextPrimary());
-                        let _ = text(() -> {
-                            let s = get(snapSig);
-                            "WAVE " + intToStr(s.wave) + "   ·   KILLS " + intToStr(s.kills) + "   ·   SCORE " + intToStr(s.score)
-                        }) |> mono |> size(13.0) |> ink(colTextMuted());
-                        let _ = row(() -> {
-                            let _ = text("[R] RESTART RUN") |> mono |> bold |> size(13.0) |> ink(hex(0x0B0F14));
-                            ()
-                        })
-                        |> padXY(20.0, 10.0) |> radius(6.0)
-                        |> bg(hex(0xF3F5F8)) |> hoverBg(hex(0xFFFFFF))
-                        |> cursor(CursorPointer) |> testId("btn-restart")
-                        |> onClick(() -> (cb.onRestart)());
-                        ()
-                    })
-                    |> pad(28.0) |> gap(14.0) |> radius(10.0)
-                    |> alignMid
-                    |> bg(colModalBg())
-                    |> border(1.0, colHairlineStrong())
-                    |> testId("gameover-modal");
-                    ()
-                }) |> fill |> alignMid |> justifyMid |> bg(colScrimBg());
-                ()
-            }) |> fill;
+              }) |> gap(3.0);
+              ()
+            }) |> gap(12.0);
             ()
-        }) |> fill;
+          })
+            |> padXY(12.0, 10.0) |> gap(6.0) |> radius(6.0)
+            |> bg(colPanelBg()) |> border(1.0, colHairline());
+
+          let _ = spacer();
+
+          // Center Wave Banner (only visible when non-empty)
+          let _ = when(() -> strLen(get(snapSig).bannerText) > 0, () -> {
+            let _ = row(() -> {
+              let _ = text(() -> get(snapSig).bannerText)
+                |> mono |> bold |> size(13.0) |> ink(colTextPrimary());
+              ()
+            })
+              |> padXY(14.0, 7.0) |> radius(5.0)
+              |> bg(colPanelBg()) |> border(1.0, colHairlineStrong());
+            ()
+          });
+
+          let _ = spacer();
+
+          // Right Wave / Kills / Score + Interactive Pills
+          let _ = col(() -> {
+            let _ = row(() -> {
+              let _ = col(() -> {
+                let _ = text("WAVE") |> mono |> size(9.5) |> ink(colTextMuted());
+                let _ = text(() -> intToStr(get(snapSig).wave))
+                  |> mono |> bold |> tabularNums |> size(15.0) |> ink(colTextPrimary());
+                ()
+              }) |> alignEnd;
+
+              let _ = col(() -> {
+                let _ = text("LEFT") |> mono |> size(9.5) |> ink(colTextMuted());
+                let _ = text(() -> intToStr(get(snapSig).enemiesRemaining))
+                  |> mono |> bold |> tabularNums |> size(15.0) |> ink(colDanger());
+                ()
+              }) |> alignEnd;
+
+              let _ = col(() -> {
+                let _ = text("KILLS") |> mono |> size(9.5) |> ink(colTextMuted());
+                let _ = text(() -> intToStr(get(snapSig).kills))
+                  |> mono |> bold |> tabularNums |> size(15.0) |> ink(colTextPrimary());
+                ()
+              }) |> alignEnd;
+
+              let _ = col(() -> {
+                let _ = text("SCORE") |> mono |> size(9.5) |> ink(colTextMuted());
+                let _ = text(() -> intToStr(get(snapSig).score))
+                  |> mono |> bold |> tabularNums |> size(15.0) |> ink(colHealthy());
+                ()
+              }) |> alignEnd;
+              ()
+            })
+              |> padXY(14.0, 9.0) |> gap(16.0) |> radius(6.0)
+              |> bg(colPanelBg()) |> border(1.0, colHairline());
+
+            // Action pills: Camera mode toggle + Argus debug overlay toggle
+            let _ = row(() -> {
+              let _ = row(() -> {
+                let _ = text(() -> get(snapSig).cameraModeLabel + " [C]")
+                  |> mono |> size(10.5) |> ink(colTextPrimary());
+                ()
+              })
+                |> padXY(9.0, 5.0) |> radius(5.0)
+                |> bg(colPanelBg()) |> hoverBg(rgba(30, 38, 50, 230))
+                |> border(1.0, colHairline())
+                |> cursor(CursorPointer) |> testId("btn-camera-mode")
+                |> onClick(() -> (cb.onToggleCamera)());
+
+              let _ = row(() -> {
+                let _ = text(() -> if (get(snapSig).debug.visible) "ARGUS ON [F3]" else "ARGUS [F3]")
+                  |> mono |> size(10.5)
+                  |> ink(() -> if (get(snapSig).debug.visible) colDashFill() else colTextMuted());
+                ()
+              })
+                |> padXY(9.0, 5.0) |> radius(5.0)
+                |> bg(colPanelBg()) |> hoverBg(rgba(30, 38, 50, 230))
+                |> border(1.0, colHairline())
+                |> cursor(CursorPointer) |> testId("btn-argus-debug")
+                |> onClick(() -> (cb.onToggleDebug)());
+              ()
+            }) |> gap(6.0) |> justifyEnd;
+
+            // Optional Argus Telemetry Debug Panel (toggled with F3)
+            let _ = when(() -> get(snapSig).debug.visible, () -> {
+              let _ = col(() -> {
+                let _ = text("ARGUS TELEMETRY") |> mono |> bold |> size(10.0) |> ink(colDashFill());
+                let _ = text(() -> {
+                  let d = get(snapSig).debug;
+                  "TICK " + intToStr(d.tick) + "  ·  ENT " + intToStr(d.entityCount) + "  ·  FPS " + intToStr(d.fpsInt)
+                }) |> mono |> tabularNums |> size(10.5) |> ink(colTextPrimary());
+                let _ = text(() -> "DIGEST " + get(snapSig).debug.digestPrefix)
+                  |> mono |> size(10.5) |> ink(colTextMuted());
+                let _ = text(() -> {
+                  let d = get(snapSig).debug;
+                  "INPUT " + d.lastInputConsumer + "  ·  SFX " + intToStr(d.audioEmitted)
+                }) |> mono |> size(10.5) |> ink(colTextMuted());
+                let _ = text(() -> {
+                  let d = get(snapSig).debug;
+                  if (d.feelHealthy) "FEEL: HEALTHY (0 CLIP / 0 OOB / 0 NAN)" else "FEEL: ANOMALY DETECTED"
+                }) |> mono |> bold |> size(10.0)
+                  |> ink(() -> if (get(snapSig).debug.feelHealthy) colHealthy() else colDanger());
+                ()
+              })
+                |> padXY(11.0, 8.0) |> gap(3.0) |> radius(6.0)
+                |> bg(colModalBg()) |> border(1.0, colHairlineStrong())
+                |> testId("argus-debug-panel");
+              ()
+            });
+            ()
+          }) |> gap(6.0) |> alignEnd;
+          ()
+        }) |> fillW |> alignStart;
+
+        let _ = spacer();
+
+        // Bottom-center crisp control legend
+        let _ = row(() -> {
+          let _ = spacer();
+          let _ = row(() -> {
+            let _ = text("WASD Move  ·  SPACE Dash (i-frames)  ·  LMB / J Slash+Bolt  ·  C 2.5D/2D  ·  F3 Argus  ·  R Restart")
+              |> mono |> size(10.5) |> ink(colTextMuted());
+            ()
+          })
+            |> padXY(12.0, 6.0) |> radius(5.0)
+            |> bg(colPanelBg()) |> border(1.0, colHairline());
+          let _ = spacer();
+          ()
+        }) |> fillW;
         ()
-    });
+      }) |> fill |> pad(16.0) |> pointerPassThrough;
 
-    let _ = runtimeForceFrame(rt, initW, initH);
-    RoguelikeHud {
-        rt: rt,
-        snapSig: snapSig,
-        lastFrame: lastFrame,
-        lastW: cell initW,
-        lastH: cell initH,
-    }
+      // Layer 2: Upgrade Draft Modal (3-Card Selection)
+      let _ = when(() -> get(snapSig).phase == HudUpgradeDraft, () -> {
+        let _ = col(() -> {
+          let _ = col(() -> {
+            let _ = text(() -> "WAVE " + intToStr(get(snapSig).wave) + " CLEARED")
+              |> mono |> bold |> size(11.5) |> ink(colHealthy());
+            let _ = text("CHOOSE ONE AUGMENT")
+              |> bold |> size(22.0) |> ink(colTextPrimary());
+            let _ = row(() -> {
+              renderUpgradeCard(snapSig, 0, cb.onPickUpgrade);
+              renderUpgradeCard(snapSig, 1, cb.onPickUpgrade);
+              renderUpgradeCard(snapSig, 2, cb.onPickUpgrade);
+              ()
+            }) |> gap(14.0) |> alignStretch;
+            ()
+          })
+            |> pad(24.0) |> gap(14.0) |> radius(10.0)
+            |> alignMid
+            |> bg(rgba(10, 14, 19, 238))
+            |> border(1.0, colHairlineStrong())
+            |> testId("upgrade-modal");
+          ()
+        }) |> fill |> alignMid |> justifyMid |> bg(colScrimBg());
+        ()
+      }) |> fill;
+
+      // Layer 3: Game Over Modal (Run Summary + Restart)
+      let _ = when(() -> get(snapSig).phase == HudGameOver, () -> {
+        let _ = col(() -> {
+          let _ = col(() -> {
+            let _ = text("SIGNAL LOST") |> mono |> bold |> size(11.5) |> ink(colDanger());
+            let _ = text("RUN ENDED") |> bold |> size(24.0) |> ink(colTextPrimary());
+            let _ = text(() -> {
+              let s = get(snapSig);
+              "WAVE " + intToStr(s.wave) + "   ·   KILLS " + intToStr(s.kills) + "   ·   SCORE " + intToStr(s.score)
+            }) |> mono |> size(13.0) |> ink(colTextMuted());
+            let _ = row(() -> {
+              let _ = text("[R] RESTART RUN") |> mono |> bold |> size(13.0) |> ink(hex(0x0B0F14));
+              ()
+            })
+              |> padXY(20.0, 10.0) |> radius(6.0)
+              |> bg(hex(0xF3F5F8)) |> hoverBg(hex(0xFFFFFF))
+              |> cursor(CursorPointer) |> testId("btn-restart")
+              |> onClick(() -> (cb.onRestart)());
+            ()
+          })
+            |> pad(28.0) |> gap(14.0) |> radius(10.0)
+            |> alignMid
+            |> bg(colModalBg())
+            |> border(1.0, colHairlineStrong())
+            |> testId("gameover-modal");
+          ()
+        }) |> fill |> alignMid |> justifyMid |> bg(colScrimBg());
+        ()
+      }) |> fill;
+      ()
+    }) |> fill;
+    ()
+  });
+
+  let _ = runtimeForceFrame(rt, initW, initH);
+  RoguelikeHud {
+    rt: rt,
+    snapSig: snapSig,
+    lastFrame: lastFrame,
+    lastW: cell initW,
+    lastH: cell initH,
+  }
 }
 
 /// Update HUD signals & run dirty-driven Carafe layout/paint. Returns latest `FrameBuffers`.
 pub def rlHudSync(hud: RoguelikeHud, snap: HudSnapshot, viewW: Float, viewH: Float): Option FrameBuffers = {
-    let changed = setEq(hud.snapSig, snap);
-    let resized = viewW != @(hud.lastW) || viewH != @(hud.lastH);
-    if (resized) {
-        hud.lastW <- viewW;
-        hud.lastH <- viewH
-    };
-    if (changed || resized || match @(hud.lastFrame) { None -> true, Some(_) -> false }) {
-        let _ = runtimeStepFrame(hud.rt, viewW, viewH);
-        ()
-    };
-    @(hud.lastFrame)
+  let changed = setEq(hud.snapSig, snap);
+  let resized = viewW != @(hud.lastW) || viewH != @(hud.lastH);
+  if (resized) {
+    hud.lastW <- viewW;
+    hud.lastH <- viewH
+  };
+  if (changed || resized || match @(hud.lastFrame) { None -> true, Some(_) -> false }) {
+    let _ = runtimeStepFrame(hud.rt, viewW, viewH);
+    ()
+  };
+  @(hud.lastFrame)
 }
 
 pub def rlHudPointerMove(hud: RoguelikeHud, x: Float, y: Float): Void = {
-    runtimePointerMove(hud.rt, x, y);
-    let _ = runtimeStepFrame(hud.rt, @(hud.lastW), @(hud.lastH));
-    ()
+  runtimePointerMove(hud.rt, x, y);
+  let _ = runtimeStepFrame(hud.rt, @(hud.lastW), @(hud.lastH));
+  ()
 }
 
 /// Forward pointer down/up to Carafe HUD. Returns `true` if a HUD overlay modal is open (eating click).
 pub def rlHudPointerClick(hud: RoguelikeHud, x: Float, y: Float, modalActive: Bool): Bool = {
-    runtimePointerMove(hud.rt, x, y);
-    runtimePointerDown(hud.rt, x, y);
-    runtimePointerUp(hud.rt, x, y);
-    let _ = runtimeStepFrame(hud.rt, @(hud.lastW), @(hud.lastH));
-    modalActive
+  runtimePointerMove(hud.rt, x, y);
+  runtimePointerDown(hud.rt, x, y);
+  runtimePointerUp(hud.rt, x, y);
+  let _ = runtimeStepFrame(hud.rt, @(hud.lastW), @(hud.lastH));
+  modalActive
 }
 
 pub def rlHudRuntime(hud: RoguelikeHud): Runtime = hud.rt

@@ -7,8 +7,8 @@ use std.math.{isFinite, sqrt, abs, floor}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecAt, vecSet, vecClear}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
 use orrery.sim.math.{
-    Vec2, Vec3, vec2, vec3, vec3Zero, dot2, dot3, len2Sq, len3Sq, len3,
-    normalize2, normalize3, minF, maxF, clampFloat
+  Vec2, Vec3, vec2, vec3, vec3Zero, dot2, dot3, len2Sq, len3Sq, len3,
+  normalize2, normalize3, minF, maxF, clampFloat
 }
 
 // ============================================================================
@@ -16,91 +16,91 @@ use orrery.sim.math.{
 // ============================================================================
 
 pub data Aabb2 {
-    minX: Float,
-    minY: Float,
-    maxX: Float,
-    maxY: Float,
+  minX: Float,
+  minY: Float,
+  maxX: Float,
+  maxY: Float,
 } : Eq
 
 pub data Circle {
-    cx: Float,
-    cy: Float,
-    radius: Float,
+  cx: Float,
+  cy: Float,
+  radius: Float,
 } : Eq
 
 pub data Ray2 {
-    ox: Float,
-    oy: Float,
-    dx: Float,
-    dy: Float,
+  ox: Float,
+  oy: Float,
+  dx: Float,
+  dy: Float,
 } : Eq
 
 pub data Aabb3 {
-    minX: Float,
-    minY: Float,
-    minZ: Float,
-    maxX: Float,
-    maxY: Float,
-    maxZ: Float,
+  minX: Float,
+  minY: Float,
+  minZ: Float,
+  maxX: Float,
+  maxY: Float,
+  maxZ: Float,
 } : Eq
 
 pub data Sphere {
-    center: Vec3,
-    radius: Float,
+  center: Vec3,
+  radius: Float,
 } : Eq
 
 pub data Capsule {
-    a: Vec3,
-    b: Vec3,
-    radius: Float,
+  a: Vec3,
+  b: Vec3,
+  radius: Float,
 } : Eq
 
 pub data Ray3 {
-    origin: Vec3,
-    dir: Vec3,
+  origin: Vec3,
+  dir: Vec3,
 } : Eq
 
 /// Unified 2D/3D collider representation for World entities and spatial queries.
 pub data Collider {
-    ColAabb2(Aabb2),
-    ColCircle(Circle),
-    ColAabb3(Aabb3),
-    ColSphere(Sphere),
-    ColCapsule(Capsule),
+  ColAabb2(Aabb2),
+  ColCircle(Circle),
+  ColAabb3(Aabb3),
+  ColSphere(Sphere),
+  ColCapsule(Capsule),
 } : Eq
 
 pub data RayHit {
-    t: Float,
-    point: Vec3,
-    normal: Vec3,
+  t: Float,
+  point: Vec3,
+  normal: Vec3,
 } : Eq
 
 pub data OverlapHit {
-    depth: Float,
-    normal: Vec3,
-    point: Vec3,
+  depth: Float,
+  normal: Vec3,
+  point: Vec3,
 } : Eq
 
 pub data SweepHit {
-    t: Float,
-    point: Vec3,
-    normal: Vec3,
+  t: Float,
+  point: Vec3,
+  normal: Vec3,
 } : Eq
 
 pub data SpatialHit {
-    targetId: Int,
-    t: Float,
-    point: Vec3,
-    normal: Vec3,
-    penetration: Float,
+  targetId: Int,
+  t: Float,
+  point: Vec3,
+  normal: Vec3,
+  penetration: Float,
 } : Eq
 
 pub data SlabStep {
-    hit: Bool,
-    tMin: Float,
-    tMax: Float,
-    entered: Bool,
-    enteredNeg: Bool,
+  hit: Bool,
+  tMin: Float,
+  tMax: Float,
+  entered: Bool,
+  enteredNeg: Bool,
 } : Eq
 
 // ============================================================================
@@ -108,77 +108,77 @@ pub data SlabStep {
 // ============================================================================
 
 pub verified def aabb2(minX: Float, minY: Float, maxX: Float, maxY: Float): Aabb2 =
-    Aabb2 { minX: minX, minY: minY, maxX: maxX, maxY: maxY }
+  Aabb2 { minX: minX, minY: minY, maxX: maxX, maxY: maxY }
 
 pub def aabb2FromCenterHalf(cx: Float, cy: Float, hx: Float, hy: Float): Aabb2 =
-    Aabb2 { minX: cx - hx, minY: cy - hy, maxX: cx + hx, maxY: cy + hy }
+  Aabb2 { minX: cx - hx, minY: cy - hy, maxX: cx + hx, maxY: cy + hy }
 
 pub def aabb2Translate(b: Aabb2, dx: Float, dy: Float): Aabb2 =
-    Aabb2 { minX: b.minX + dx, minY: b.minY + dy, maxX: b.maxX + dx, maxY: b.maxY + dy }
+  Aabb2 { minX: b.minX + dx, minY: b.minY + dy, maxX: b.maxX + dx, maxY: b.maxY + dy }
 
 pub verified def circle(cx: Float, cy: Float, radius: Float): Circle =
-    Circle { cx: cx, cy: cy, radius: radius }
+  Circle { cx: cx, cy: cy, radius: radius }
 
 pub def circleTranslate(c: Circle, dx: Float, dy: Float): Circle =
-    Circle { cx: c.cx + dx, cy: c.cy + dy, radius: c.radius }
+  Circle { cx: c.cx + dx, cy: c.cy + dy, radius: c.radius }
 
 pub verified def ray2(ox: Float, oy: Float, dx: Float, dy: Float): Ray2 =
-    Ray2 { ox: ox, oy: oy, dx: dx, dy: dy }
+  Ray2 { ox: ox, oy: oy, dx: dx, dy: dy }
 
 pub def ray2At(r: Ray2, t: Float): Vec2 =
-    Vec2 { x: r.ox + r.dx * t, y: r.oy + r.dy * t }
+  Vec2 { x: r.ox + r.dx * t, y: r.oy + r.dy * t }
 
 pub verified def aabb3(
-    minX: Float, minY: Float, minZ: Float,
-    maxX: Float, maxY: Float, maxZ: Float
+  minX: Float, minY: Float, minZ: Float,
+  maxX: Float, maxY: Float, maxZ: Float
 ): Aabb3 =
-    Aabb3 { minX: minX, minY: minY, minZ: minZ, maxX: maxX, maxY: maxY, maxZ: maxZ }
+  Aabb3 { minX: minX, minY: minY, minZ: minZ, maxX: maxX, maxY: maxY, maxZ: maxZ }
 
 pub def aabb3FromCenterHalf(c: Vec3, h: Vec3): Aabb3 =
-    Aabb3 {
-        minX: c.x - h.x, minY: c.y - h.y, minZ: c.z - h.z,
-        maxX: c.x + h.x, maxY: c.y + h.y, maxZ: c.z + h.z,
-    }
+  Aabb3 {
+    minX: c.x - h.x, minY: c.y - h.y, minZ: c.z - h.z,
+    maxX: c.x + h.x, maxY: c.y + h.y, maxZ: c.z + h.z,
+  }
 
 pub def aabb3Translate(b: Aabb3, d: Vec3): Aabb3 =
-    Aabb3 {
-        minX: b.minX + d.x, minY: b.minY + d.y, minZ: b.minZ + d.z,
-        maxX: b.maxX + d.x, maxY: b.maxY + d.y, maxZ: b.maxZ + d.z,
-    }
+  Aabb3 {
+    minX: b.minX + d.x, minY: b.minY + d.y, minZ: b.minZ + d.z,
+    maxX: b.maxX + d.x, maxY: b.maxY + d.y, maxZ: b.maxZ + d.z,
+  }
 
 pub def aabb3Empty(): Aabb3 =
-    Aabb3 {
-        minX: 1.0e30, minY: 1.0e30, minZ: 1.0e30,
-        maxX: -1.0e30, maxY: -1.0e30, maxZ: -1.0e30,
-    }
+  Aabb3 {
+    minX: 1.0e30, minY: 1.0e30, minZ: 1.0e30,
+    maxX: -1.0e30, maxY: -1.0e30, maxZ: -1.0e30,
+  }
 
 pub def aabb3Size(b: Aabb3): Vec3 =
-    Vec3 { x: b.maxX - b.minX, y: b.maxY - b.minY, z: b.maxZ - b.minZ }
+  Vec3 { x: b.maxX - b.minX, y: b.maxY - b.minY, z: b.maxZ - b.minZ }
 
 pub def aabb3Center(b: Aabb3): Vec3 =
-    Vec3 {
-        x: 0.5 * (b.minX + b.maxX),
-        y: 0.5 * (b.minY + b.maxY),
-        z: 0.5 * (b.minZ + b.maxZ),
-    }
+  Vec3 {
+    x: 0.5 * (b.minX + b.maxX),
+    y: 0.5 * (b.minY + b.maxY),
+    z: 0.5 * (b.minZ + b.maxZ),
+  }
 
 pub verified def sphere(center: Vec3, radius: Float): Sphere =
-    Sphere { center: center, radius: radius }
+  Sphere { center: center, radius: radius }
 
 pub def sphereTranslate(s: Sphere, d: Vec3): Sphere =
-    Sphere { center: s.center + d, radius: s.radius }
+  Sphere { center: s.center + d, radius: s.radius }
 
 pub verified def capsule(a: Vec3, b: Vec3, radius: Float): Capsule =
-    Capsule { a: a, b: b, radius: radius }
+  Capsule { a: a, b: b, radius: radius }
 
 pub def capsuleTranslate(c: Capsule, d: Vec3): Capsule =
-    Capsule { a: c.a + d, b: c.b + d, radius: c.radius }
+  Capsule { a: c.a + d, b: c.b + d, radius: c.radius }
 
 pub verified def ray3(origin: Vec3, dir: Vec3): Ray3 =
-    Ray3 { origin: origin, dir: dir }
+  Ray3 { origin: origin, dir: dir }
 
 pub def ray3At(r: Ray3, t: Float): Vec3 =
-    r.origin + r.dir * t
+  r.origin + r.dir * t
 
 // ============================================================================
 // Verified Geometry & Index Kernels (Single Source of Truth)
@@ -186,452 +186,452 @@ pub def ray3At(r: Ray3, t: Float): Vec3 =
 
 /// Clamp coordinate `v` into `[lo, hi]` (used for closest-point-on-AABB projection).
 pub verified def clampCoord(v: Float, lo: Float, hi: Float): Float
-    requires isFinite(v) && isFinite(lo) && isFinite(hi) && lo <= hi
-    ensures r -> isFinite(r) && r >= lo && r <= hi
-        && ((v >= lo && v <= hi) ==> r == v)
-= if (v < lo) lo else if (v > hi) hi else v
+  requires isFinite(v) && isFinite(lo) && isFinite(hi) && lo <= hi
+  ensures r -> isFinite(r) && r >= lo && r <= hi
+  && ((v >= lo && v <= hi) ==> r == v)
+  = if (v < lo) lo else if (v > hi) hi else v
 
 /// Clamp a line-segment parameter `t` into `[0.0, 1.0]`.
 pub verified def clampUnitParam(t: Float): Float
-    requires isFinite(t)
-    ensures r -> isFinite(r) && r >= 0.0 && r <= 1.0
+  requires isFinite(t)
+  ensures r -> isFinite(r) && r >= 0.0 && r <= 1.0
 = if (t < 0.0) 0.0 else if (t > 1.0) 1.0 else t
 
 /// Verified AABB2 point containment.
 pub verified def aabb2ContainsPoint(b: Aabb2, px: Float, py: Float): Bool =
-    px >= b.minX && px <= b.maxX && py >= b.minY && py <= b.maxY
+  px >= b.minX && px <= b.maxX && py >= b.minY && py <= b.maxY
 
 /// Verified AABB2 overlap predicate (separating-axis test).
 pub verified def aabb2Overlaps(a: Aabb2, b: Aabb2): Bool =
-    a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY
+  a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY
 
 /// Verified AABB2 intersection box (`Some` iff the two boxes overlap).
 pub verified def aabb2Intersection(a: Aabb2, b: Aabb2): Option Aabb2 = {
-    let minX = if (a.minX >= b.minX) a.minX else b.minX;
-    let minY = if (a.minY >= b.minY) a.minY else b.minY;
-    let maxX = if (a.maxX <= b.maxX) a.maxX else b.maxX;
-    let maxY = if (a.maxY <= b.maxY) a.maxY else b.maxY;
-    if (minX <= maxX && minY <= maxY) {
-        Some(Aabb2 { minX: minX, minY: minY, maxX: maxX, maxY: maxY })
-    } else {
-        None
-    }
+  let minX = if (a.minX >= b.minX) a.minX else b.minX;
+  let minY = if (a.minY >= b.minY) a.minY else b.minY;
+  let maxX = if (a.maxX <= b.maxX) a.maxX else b.maxX;
+  let maxY = if (a.maxY <= b.maxY) a.maxY else b.maxY;
+  if (minX <= maxX && minY <= maxY) {
+    Some(Aabb2 { minX: minX, minY: minY, maxX: maxX, maxY: maxY })
+  } else {
+    None
+  }
 }
 
 /// Verified AABB3 point containment.
 pub verified def aabb3ContainsPoint(b: Aabb3, p: Vec3): Bool =
-    p.x >= b.minX && p.x <= b.maxX
-        && p.y >= b.minY && p.y <= b.maxY
-        && p.z >= b.minZ && p.z <= b.maxZ
+  p.x >= b.minX && p.x <= b.maxX
+  && p.y >= b.minY && p.y <= b.maxY
+  && p.z >= b.minZ && p.z <= b.maxZ
 
 /// Verified AABB3 overlap predicate.
 pub verified def aabb3Overlaps(a: Aabb3, b: Aabb3): Bool =
-    a.minX <= b.maxX && a.maxX >= b.minX
-        && a.minY <= b.maxY && a.maxY >= b.minY
-        && a.minZ <= b.maxZ && a.maxZ >= b.minZ
+  a.minX <= b.maxX && a.maxX >= b.minX
+  && a.minY <= b.maxY && a.maxY >= b.minY
+  && a.minZ <= b.maxZ && a.maxZ >= b.minZ
 
 /// Verified AABB3 union bounding box.
 pub verified def aabb3Union(a: Aabb3, b: Aabb3): Aabb3 =
-    Aabb3 {
-        minX: if (a.minX <= b.minX) a.minX else b.minX,
-        minY: if (a.minY <= b.minY) a.minY else b.minY,
-        minZ: if (a.minZ <= b.minZ) a.minZ else b.minZ,
-        maxX: if (a.maxX >= b.maxX) a.maxX else b.maxX,
-        maxY: if (a.maxY >= b.maxY) a.maxY else b.maxY,
-        maxZ: if (a.maxZ >= b.maxZ) a.maxZ else b.maxZ,
-    }
+  Aabb3 {
+    minX: if (a.minX <= b.minX) a.minX else b.minX,
+    minY: if (a.minY <= b.minY) a.minY else b.minY,
+    minZ: if (a.minZ <= b.minZ) a.minZ else b.minZ,
+    maxX: if (a.maxX >= b.maxX) a.maxX else b.maxX,
+    maxY: if (a.maxY >= b.maxY) a.maxY else b.maxY,
+    maxZ: if (a.maxZ >= b.maxZ) a.maxZ else b.maxZ,
+  }
 
 /// Verified AABB3 point expansion.
 pub verified def aabb3ExpandPoint(b: Aabb3, p: Vec3): Aabb3 =
-    Aabb3 {
-        minX: if (p.x < b.minX) p.x else b.minX,
-        minY: if (p.y < b.minY) p.y else b.minY,
-        minZ: if (p.z < b.minZ) p.z else b.minZ,
-        maxX: if (p.x > b.maxX) p.x else b.maxX,
-        maxY: if (p.y > b.maxY) p.y else b.maxY,
-        maxZ: if (p.z > b.maxZ) p.z else b.maxZ,
-    }
+  Aabb3 {
+    minX: if (p.x < b.minX) p.x else b.minX,
+    minY: if (p.y < b.minY) p.y else b.minY,
+    minZ: if (p.z < b.minZ) p.z else b.minZ,
+    maxX: if (p.x > b.maxX) p.x else b.maxX,
+    maxY: if (p.y > b.maxY) p.y else b.maxY,
+    maxZ: if (p.z > b.maxZ) p.z else b.maxZ,
+  }
 
 /// Verified 2D circle-circle overlap test.
 pub verified def circleOverlaps(a: Circle, b: Circle): Bool = {
-    let dx = a.cx - b.cx;
-    let dy = a.cy - b.cy;
-    let rSum = a.radius + b.radius;
-    dx * dx + dy * dy <= rSum * rSum
+  let dx = a.cx - b.cx;
+  let dy = a.cy - b.cy;
+  let rSum = a.radius + b.radius;
+  dx * dx + dy * dy <= rSum * rSum
 }
 
 /// Verified 2D circle-AABB2 overlap test via closest point clamping.
 pub verified def circleAabb2Overlaps(c: Circle, b: Aabb2): Bool
-    requires isFinite(c.cx) && isFinite(c.cy) && isFinite(c.radius)
-    requires isFinite(b.minX) && isFinite(b.minY) && isFinite(b.maxX) && isFinite(b.maxY)
-    requires b.minX <= b.maxX && b.minY <= b.maxY
+  requires isFinite(c.cx) && isFinite(c.cy) && isFinite(c.radius)
+  requires isFinite(b.minX) && isFinite(b.minY) && isFinite(b.maxX) && isFinite(b.maxY)
+  requires b.minX <= b.maxX && b.minY <= b.maxY
 = {
-    let qx = clampCoord(c.cx, b.minX, b.maxX);
-    let qy = clampCoord(c.cy, b.minY, b.maxY);
-    let dx = c.cx - qx;
-    let dy = c.cy - qy;
-    dx * dx + dy * dy <= c.radius * c.radius
+  let qx = clampCoord(c.cx, b.minX, b.maxX);
+  let qy = clampCoord(c.cy, b.minY, b.maxY);
+  let dx = c.cx - qx;
+  let dy = c.cy - qy;
+  dx * dx + dy * dy <= c.radius * c.radius
 }
 
 /// Verified 3D sphere-sphere overlap test.
 pub verified def sphereOverlaps(a: Sphere, b: Sphere): Bool = {
-    let dx = a.center.x - b.center.x;
-    let dy = a.center.y - b.center.y;
-    let dz = a.center.z - b.center.z;
-    let rSum = a.radius + b.radius;
-    dx * dx + dy * dy + dz * dz <= rSum * rSum
+  let dx = a.center.x - b.center.x;
+  let dy = a.center.y - b.center.y;
+  let dz = a.center.z - b.center.z;
+  let rSum = a.radius + b.radius;
+  dx * dx + dy * dy + dz * dz <= rSum * rSum
 }
 
 /// Verified 3D sphere-AABB3 overlap test via closest point clamping.
 pub verified def sphereAabb3Overlaps(s: Sphere, b: Aabb3): Bool
-    requires isFinite(s.center.x) && isFinite(s.center.y) && isFinite(s.center.z) && isFinite(s.radius)
-    requires isFinite(b.minX) && isFinite(b.minY) && isFinite(b.minZ)
-    requires isFinite(b.maxX) && isFinite(b.maxY) && isFinite(b.maxZ)
-    requires b.minX <= b.maxX && b.minY <= b.maxY && b.minZ <= b.maxZ
+  requires isFinite(s.center.x) && isFinite(s.center.y) && isFinite(s.center.z) && isFinite(s.radius)
+  requires isFinite(b.minX) && isFinite(b.minY) && isFinite(b.minZ)
+  requires isFinite(b.maxX) && isFinite(b.maxY) && isFinite(b.maxZ)
+  requires b.minX <= b.maxX && b.minY <= b.maxY && b.minZ <= b.maxZ
 = {
-    let qx = clampCoord(s.center.x, b.minX, b.maxX);
-    let qy = clampCoord(s.center.y, b.minY, b.maxY);
-    let qz = clampCoord(s.center.z, b.minZ, b.maxZ);
-    let dx = s.center.x - qx;
-    let dy = s.center.y - qy;
-    let dz = s.center.z - qz;
-    dx * dx + dy * dy + dz * dz <= s.radius * s.radius
+  let qx = clampCoord(s.center.x, b.minX, b.maxX);
+  let qy = clampCoord(s.center.y, b.minY, b.maxY);
+  let qz = clampCoord(s.center.z, b.minZ, b.maxZ);
+  let dx = s.center.x - qx;
+  let dy = s.center.y - qy;
+  let dz = s.center.z - qz;
+  dx * dx + dy * dy + dz * dz <= s.radius * s.radius
 }
 
 /// Verified 1D ray-slab intersection step (shared by 2D/3D raycasts and AABB sweeps).
 pub verified def slabUpdate(
-    o: Float,
-    d: Float,
-    lo: Float,
-    hi: Float,
-    tMin: Float,
-    tMax: Float
+  o: Float,
+  d: Float,
+  lo: Float,
+  hi: Float,
+  tMin: Float,
+  tMax: Float
 ): SlabStep
-    requires isFinite(o) && isFinite(d) && isFinite(lo) && isFinite(hi)
-    requires isFinite(tMin) && isFinite(tMax) && lo <= hi && tMin <= tMax
+  requires isFinite(o) && isFinite(d) && isFinite(lo) && isFinite(hi)
+  requires isFinite(tMin) && isFinite(tMax) && lo <= hi && tMin <= tMax
 = if (d == 0.0) {
-    if (o >= lo && o <= hi) {
-        SlabStep { hit: true, tMin: tMin, tMax: tMax, entered: false, enteredNeg: false }
-    } else {
-        SlabStep { hit: false, tMin: tMin, tMax: tMax, entered: false, enteredNeg: false }
-    }
+  if (o >= lo && o <= hi) {
+    SlabStep { hit: true, tMin: tMin, tMax: tMax, entered: false, enteredNeg: false }
   } else {
-    let t1 = (lo - o) / d;
-    let t2 = (hi - o) / d;
-    let tNear = if (t1 <= t2) t1 else t2;
-    let tFar = if (t1 <= t2) t2 else t1;
-    let negNormal = d > 0.0;
-    let entered = tNear > tMin;
-    let newMin = if (entered) tNear else tMin;
-    let newMax = if (tFar < tMax) tFar else tMax;
-    SlabStep {
-        hit: newMin <= newMax,
-        tMin: newMin,
-        tMax: newMax,
-        entered: entered,
-        enteredNeg: negNormal,
-    }
+    SlabStep { hit: false, tMin: tMin, tMax: tMax, entered: false, enteredNeg: false }
   }
+} else {
+  let t1 = (lo - o) / d;
+  let t2 = (hi - o) / d;
+  let tNear = if (t1 <= t2) t1 else t2;
+  let tFar = if (t1 <= t2) t2 else t1;
+  let negNormal = d > 0.0;
+  let entered = tNear > tMin;
+  let newMin = if (entered) tNear else tMin;
+  let newMax = if (tFar < tMax) tFar else tMax;
+  SlabStep {
+    hit: newMin <= newMax,
+    tMin: newMin,
+    tMax: newMax,
+    entered: entered,
+    enteredNeg: negNormal,
+  }
+}
 
 /// Verified BVH split index guaranteeing strict non-empty left & right partitions.
 pub verified def bvhSplitIndex(leftCount: Int, totalCount: Int): Int
-    requires totalCount >= 2
-    ensures r -> r >= 1 && r < totalCount
+  requires totalCount >= 2
+  ensures r -> r >= 1 && r < totalCount
 = if (leftCount <= 0 || leftCount >= totalCount) {
-    totalCount / 2
-  } else {
-    leftCount
-  }
+  totalCount / 2
+} else {
+  leftCount
+}
 
 /// Verified bounded grid cell span (`[0, maxCells]`).
 pub verified def gridSpanCap(lo: Int, hi: Int, maxCells: Int): Int
-    requires maxCells >= 1 && maxCells <= 4096
-    requires lo >= -1000000000 && lo <= 1000000000
-    requires hi >= -1000000000 && hi <= 1000000000
-    ensures r -> r >= 0 && r <= maxCells
+  requires maxCells >= 1 && maxCells <= 4096
+  requires lo >= -1000000000 && lo <= 1000000000
+  requires hi >= -1000000000 && hi <= 1000000000
+  ensures r -> r >= 0 && r <= maxCells
 = if (hi < lo) {
-    0
-  } else {
-    let span = hi - lo + 1;
-    if (span > maxCells) maxCells else span
-  }
+  0
+} else {
+  let span = hi - lo + 1;
+  if (span > maxCells) maxCells else span
+}
 
 // ============================================================================
 // Detailed Narrowphase: Penetration, Segments, Capsules, Raycasts, Sweeps
 // ============================================================================
 
 pub def closestPointOnAabb3(b: Aabb3, p: Vec3): Vec3 =
-    Vec3 {
-        x: clampFloat(p.x, b.minX, b.maxX),
-        y: clampFloat(p.y, b.minY, b.maxY),
-        z: clampFloat(p.z, b.minZ, b.maxZ),
-    }
+  Vec3 {
+    x: clampFloat(p.x, b.minX, b.maxX),
+    y: clampFloat(p.y, b.minY, b.maxY),
+    z: clampFloat(p.z, b.minZ, b.maxZ),
+  }
 
 /// Closest point on segment `[a, b]` to `p` using verified `clampUnitParam`.
 pub def closestPointOnSegment3(a: Vec3, b: Vec3, p: Vec3): Vec3 = {
-    let ab = b - a;
-    let denom = dot3(ab, ab);
-    if (denom <= 1.0e-18) {
-        a
-    } else {
-        let rawT = dot3(p - a, ab) / denom;
-        let t = if (isFinite(rawT)) clampUnitParam(rawT) else 0.0;
-        a + ab * t
-    }
+  let ab = b - a;
+  let denom = dot3(ab, ab);
+  if (denom <= 1.0e-18) {
+    a
+  } else {
+    let rawT = dot3(p - a, ab) / denom;
+    let t = if (isFinite(rawT)) clampUnitParam(rawT) else 0.0;
+    a + ab * t
+  }
 }
 
 /// Closest points `(c1, c2)` between two 3D segments `[p1, q1]` and `[p2, q2]`.
 pub def closestPointsSegmentSegment3(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3): (Vec3, Vec3) = {
-    let d1 = q1 - p1;
-    let d2 = q2 - p2;
-    let r = p1 - p2;
-    let a = dot3(d1, d1);
-    let e = dot3(d2, d2);
-    let f = dot3(d2, r);
-    let eps = 1.0e-12;
-    if (a <= eps && e <= eps) {
-        (p1, p2)
-    } else if (a <= eps) {
-        let t = clampUnitParam(if (isFinite(f / e)) f / e else 0.0);
-        (p1, p2 + d2 * t)
+  let d1 = q1 - p1;
+  let d2 = q2 - p2;
+  let r = p1 - p2;
+  let a = dot3(d1, d1);
+  let e = dot3(d2, d2);
+  let f = dot3(d2, r);
+  let eps = 1.0e-12;
+  if (a <= eps && e <= eps) {
+    (p1, p2)
+  } else if (a <= eps) {
+    let t = clampUnitParam(if (isFinite(f / e)) f / e else 0.0);
+    (p1, p2 + d2 * t)
+  } else {
+    let c = dot3(d1, r);
+    if (e <= eps) {
+      let s = clampUnitParam(if (isFinite(-c / a)) -c / a else 0.0);
+      (p1 + d1 * s, p2)
     } else {
-        let c = dot3(d1, r);
-        if (e <= eps) {
-            let s = clampUnitParam(if (isFinite(-c / a)) -c / a else 0.0);
-            (p1 + d1 * s, p2)
-        } else {
-            let b = dot3(d1, d2);
-            let denom = a * e - b * b;
-            let s0 = if (denom > eps) {
-                let sv = (b * f - c * e) / denom;
-                if (isFinite(sv)) clampUnitParam(sv) else 0.0
-            } else {
-                0.0
-            };
-            let tNom = b * s0 + f;
-            let sFinal = cell s0;
-            let tFinal = cell 0.0;
-            if (tNom < 0.0) {
-                tFinal <- 0.0;
-                let sv = -c / a;
-                sFinal <- if (isFinite(sv)) clampUnitParam(sv) else 0.0
-            } else if (tNom > e) {
-                tFinal <- 1.0;
-                let sv = (b - c) / a;
-                sFinal <- if (isFinite(sv)) clampUnitParam(sv) else 0.0
-            } else {
-                let tv = tNom / e;
-                tFinal <- if (isFinite(tv)) clampUnitParam(tv) else 0.0
-            };
-            (p1 + d1 * @sFinal, p2 + d2 * @tFinal)
-        }
+      let b = dot3(d1, d2);
+      let denom = a * e - b * b;
+      let s0 = if (denom > eps) {
+        let sv = (b * f - c * e) / denom;
+        if (isFinite(sv)) clampUnitParam(sv) else 0.0
+      } else {
+        0.0
+      };
+      let tNom = b * s0 + f;
+      let sFinal = cell s0;
+      let tFinal = cell 0.0;
+      if (tNom < 0.0) {
+        tFinal <- 0.0;
+        let sv = -c / a;
+        sFinal <- if (isFinite(sv)) clampUnitParam(sv) else 0.0
+      } else if (tNom > e) {
+        tFinal <- 1.0;
+        let sv = (b - c) / a;
+        sFinal <- if (isFinite(sv)) clampUnitParam(sv) else 0.0
+      } else {
+        let tv = tNom / e;
+        tFinal <- if (isFinite(tv)) clampUnitParam(tv) else 0.0
+      };
+      (p1 + d1 * @sFinal, p2 + d2 * @tFinal)
     }
+  }
 }
 
 /// Closest point on capsule segment `[cap.a, cap.b]` to `box` (convex golden-section + alternating projection).
 pub def closestCapsuleSegmentToAabb3(cap: Capsule, box: Aabb3): (Vec3, Vec3) = {
-    let ab = cap.b - cap.a;
-    if (dot3(ab, ab) <= 1.0e-18) {
-        (cap.a, closestPointOnAabb3(box, cap.a))
+  let ab = cap.b - cap.a;
+  if (dot3(ab, ab) <= 1.0e-18) {
+    (cap.a, closestPointOnAabb3(box, cap.a))
+  } else {
+    let evalDistSq = (t: Float) -> {
+      let sp = cap.a + ab * t;
+      let bp = closestPointOnAabb3(box, sp);
+      len3Sq(sp - bp)
+    };
+    // Golden-section search on convex 1D function `evalDistSq(t)` over `[0, 1]`.
+    let lo = cell 0.0;
+    let hi = cell 1.0;
+    let phi = 0.6180339887498949;
+    let it = cell 0;
+    while (@it < 24) {
+      let span = @hi - @lo;
+      let m1 = @hi - phi * span;
+      let m2 = @lo + phi * span;
+      if (evalDistSq(m1) <= evalDistSq(m2)) {
+        hi <- m2
+      } else {
+        lo <- m1
+      };
+      it <- @it + 1
+    };
+    let tBest = 0.5 * (@lo + @hi);
+    let sp = cap.a + ab * tBest;
+    let bp = closestPointOnAabb3(box, sp);
+    // Also compare with endpoints `0.0` and `1.0` to handle flat zero-distance segments cleanly.
+    let dBest = len3Sq(sp - bp);
+    let bp0 = closestPointOnAabb3(box, cap.a);
+    let d0 = len3Sq(cap.a - bp0);
+    let bp1 = closestPointOnAabb3(box, cap.b);
+    let d1 = len3Sq(cap.b - bp1);
+    if (d0 <= dBest && d0 <= d1) {
+      (cap.a, bp0)
+    } else if (d1 <= dBest && d1 <= d0) {
+      (cap.b, bp1)
     } else {
-        let evalDistSq = (t: Float) -> {
-            let sp = cap.a + ab * t;
-            let bp = closestPointOnAabb3(box, sp);
-            len3Sq(sp - bp)
-        };
-        // Golden-section search on convex 1D function `evalDistSq(t)` over `[0, 1]`.
-        let lo = cell 0.0;
-        let hi = cell 1.0;
-        let phi = 0.6180339887498949;
-        let it = cell 0;
-        while (@it < 24) {
-            let span = @hi - @lo;
-            let m1 = @hi - phi * span;
-            let m2 = @lo + phi * span;
-            if (evalDistSq(m1) <= evalDistSq(m2)) {
-                hi <- m2
-            } else {
-                lo <- m1
-            };
-            it <- @it + 1
-        };
-        let tBest = 0.5 * (@lo + @hi);
-        let sp = cap.a + ab * tBest;
-        let bp = closestPointOnAabb3(box, sp);
-        // Also compare with endpoints `0.0` and `1.0` to handle flat zero-distance segments cleanly.
-        let dBest = len3Sq(sp - bp);
-        let bp0 = closestPointOnAabb3(box, cap.a);
-        let d0 = len3Sq(cap.a - bp0);
-        let bp1 = closestPointOnAabb3(box, cap.b);
-        let d1 = len3Sq(cap.b - bp1);
-        if (d0 <= dBest && d0 <= d1) {
-            (cap.a, bp0)
-        } else if (d1 <= dBest && d1 <= d0) {
-            (cap.b, bp1)
-        } else {
-            (sp, bp)
-        }
+      (sp, bp)
     }
+  }
 }
 
 pub def capsuleOverlaps(a: Capsule, b: Capsule): Bool = {
-    let (c1, c2) = closestPointsSegmentSegment3(a.a, a.b, b.a, b.b);
-    let rSum = a.radius + b.radius;
-    len3Sq(c1 - c2) <= rSum * rSum
+  let (c1, c2) = closestPointsSegmentSegment3(a.a, a.b, b.a, b.b);
+  let rSum = a.radius + b.radius;
+  len3Sq(c1 - c2) <= rSum * rSum
 }
 
 pub def capsuleSphereOverlaps(c: Capsule, s: Sphere): Bool = {
-    let cp = closestPointOnSegment3(c.a, c.b, s.center);
-    let rSum = c.radius + s.radius;
-    len3Sq(cp - s.center) <= rSum * rSum
+  let cp = closestPointOnSegment3(c.a, c.b, s.center);
+  let rSum = c.radius + s.radius;
+  len3Sq(cp - s.center) <= rSum * rSum
 }
 
 pub def capsuleAabb3Overlaps(c: Capsule, b: Aabb3): Bool = {
-    let (sp, bp) = closestCapsuleSegmentToAabb3(c, b);
-    len3Sq(sp - bp) <= c.radius * c.radius
+  let (sp, bp) = closestCapsuleSegmentToAabb3(c, b);
+  len3Sq(sp - bp) <= c.radius * c.radius
 }
 
 /// 2D AABB-AABB overlap with minimum translation normal and penetration depth.
 pub def aabb2OverlapHit(a: Aabb2, b: Aabb2): Option OverlapHit =
-    if (!aabb2Overlaps(a, b)) {
-        None
+  if (!aabb2Overlaps(a, b)) {
+    None
+  } else {
+    let ox = minF(a.maxX, b.maxX) - maxF(a.minX, b.minX);
+    let oy = minF(a.maxY, b.maxY) - maxF(a.minY, b.minY);
+    let cx = 0.5 * (maxF(a.minX, b.minX) + minF(a.maxX, b.maxX));
+    let cy = 0.5 * (maxF(a.minY, b.minY) + minF(a.maxY, b.maxY));
+    let caX = 0.5 * (a.minX + a.maxX);
+    let cbX = 0.5 * (b.minX + b.maxX);
+    let caY = 0.5 * (a.minY + a.maxY);
+    let cbY = 0.5 * (b.minY + b.maxY);
+    if (ox <= oy) {
+      let nx = if (caX < cbX) -1.0 else 1.0;
+      Some(OverlapHit { depth: ox, normal: vec3(nx, 0.0, 0.0), point: vec3(cx, cy, 0.0) })
     } else {
-        let ox = minF(a.maxX, b.maxX) - maxF(a.minX, b.minX);
-        let oy = minF(a.maxY, b.maxY) - maxF(a.minY, b.minY);
-        let cx = 0.5 * (maxF(a.minX, b.minX) + minF(a.maxX, b.maxX));
-        let cy = 0.5 * (maxF(a.minY, b.minY) + minF(a.maxY, b.maxY));
-        let caX = 0.5 * (a.minX + a.maxX);
-        let cbX = 0.5 * (b.minX + b.maxX);
-        let caY = 0.5 * (a.minY + a.maxY);
-        let cbY = 0.5 * (b.minY + b.maxY);
-        if (ox <= oy) {
-            let nx = if (caX < cbX) -1.0 else 1.0;
-            Some(OverlapHit { depth: ox, normal: vec3(nx, 0.0, 0.0), point: vec3(cx, cy, 0.0) })
-        } else {
-            let ny = if (caY < cbY) -1.0 else 1.0;
-            Some(OverlapHit { depth: oy, normal: vec3(0.0, ny, 0.0), point: vec3(cx, cy, 0.0) })
-        }
+      let ny = if (caY < cbY) -1.0 else 1.0;
+      Some(OverlapHit { depth: oy, normal: vec3(0.0, ny, 0.0), point: vec3(cx, cy, 0.0) })
     }
+  }
 
 /// 3D AABB-AABB overlap with minimum translation normal and penetration depth.
 pub def aabb3OverlapHit(a: Aabb3, b: Aabb3): Option OverlapHit =
-    if (!aabb3Overlaps(a, b)) {
-        None
+  if (!aabb3Overlaps(a, b)) {
+    None
+  } else {
+    let ox = minF(a.maxX, b.maxX) - maxF(a.minX, b.minX);
+    let oy = minF(a.maxY, b.maxY) - maxF(a.minY, b.minY);
+    let oz = minF(a.maxZ, b.maxZ) - maxF(a.minZ, b.minZ);
+    let pt = vec3(
+      0.5 * (maxF(a.minX, b.minX) + minF(a.maxX, b.maxX)),
+      0.5 * (maxF(a.minY, b.minY) + minF(a.maxY, b.maxY)),
+      0.5 * (maxF(a.minZ, b.minZ) + minF(a.maxZ, b.maxZ)),
+    );
+    let ca = aabb3Center(a);
+    let cb = aabb3Center(b);
+    if (ox <= oy && ox <= oz) {
+      let nx = if (ca.x < cb.x) -1.0 else 1.0;
+      Some(OverlapHit { depth: ox, normal: vec3(nx, 0.0, 0.0), point: pt })
+    } else if (oy <= oz) {
+      let ny = if (ca.y < cb.y) -1.0 else 1.0;
+      Some(OverlapHit { depth: oy, normal: vec3(0.0, ny, 0.0), point: pt })
     } else {
-        let ox = minF(a.maxX, b.maxX) - maxF(a.minX, b.minX);
-        let oy = minF(a.maxY, b.maxY) - maxF(a.minY, b.minY);
-        let oz = minF(a.maxZ, b.maxZ) - maxF(a.minZ, b.minZ);
-        let pt = vec3(
-            0.5 * (maxF(a.minX, b.minX) + minF(a.maxX, b.maxX)),
-            0.5 * (maxF(a.minY, b.minY) + minF(a.maxY, b.maxY)),
-            0.5 * (maxF(a.minZ, b.minZ) + minF(a.maxZ, b.maxZ)),
-        );
-        let ca = aabb3Center(a);
-        let cb = aabb3Center(b);
-        if (ox <= oy && ox <= oz) {
-            let nx = if (ca.x < cb.x) -1.0 else 1.0;
-            Some(OverlapHit { depth: ox, normal: vec3(nx, 0.0, 0.0), point: pt })
-        } else if (oy <= oz) {
-            let ny = if (ca.y < cb.y) -1.0 else 1.0;
-            Some(OverlapHit { depth: oy, normal: vec3(0.0, ny, 0.0), point: pt })
-        } else {
-            let nz = if (ca.z < cb.z) -1.0 else 1.0;
-            Some(OverlapHit { depth: oz, normal: vec3(0.0, 0.0, nz), point: pt })
-        }
+      let nz = if (ca.z < cb.z) -1.0 else 1.0;
+      Some(OverlapHit { depth: oz, normal: vec3(0.0, 0.0, nz), point: pt })
     }
+  }
 
 pub def circleOverlapHit(a: Circle, b: Circle): Option OverlapHit =
-    if (!circleOverlaps(a, b)) {
-        None
-    } else {
-        let dx = a.cx - b.cx;
-        let dy = a.cy - b.cy;
-        let dist = sqrt(dx * dx + dy * dy);
-        let rSum = a.radius + b.radius;
-        let n = if (dist > 1.0e-9) vec3(dx / dist, dy / dist, 0.0) else vec3(1.0, 0.0, 0.0);
-        let pt = vec3(b.cx + n.x * b.radius, b.cy + n.y * b.radius, 0.0);
-        Some(OverlapHit { depth: rSum - dist, normal: n, point: pt })
-    }
+  if (!circleOverlaps(a, b)) {
+    None
+  } else {
+    let dx = a.cx - b.cx;
+    let dy = a.cy - b.cy;
+    let dist = sqrt(dx * dx + dy * dy);
+    let rSum = a.radius + b.radius;
+    let n = if (dist > 1.0e-9) vec3(dx / dist, dy / dist, 0.0) else vec3(1.0, 0.0, 0.0);
+    let pt = vec3(b.cx + n.x * b.radius, b.cy + n.y * b.radius, 0.0);
+    Some(OverlapHit { depth: rSum - dist, normal: n, point: pt })
+  }
 
 pub def circleAabb2OverlapHit(c: Circle, b: Aabb2): Option OverlapHit = {
-    let qx = clampFloat(c.cx, b.minX, b.maxX);
-    let qy = clampFloat(c.cy, b.minY, b.maxY);
-    let dx = c.cx - qx;
-    let dy = c.cy - qy;
-    let d2 = dx * dx + dy * dy;
-    if (d2 > c.radius * c.radius) {
-        None
-    } else {
-        let dist = sqrt(d2);
-        let n = if (dist > 1.0e-9) vec3(dx / dist, dy / dist, 0.0) else vec3(0.0, 1.0, 0.0);
-        Some(OverlapHit { depth: c.radius - dist, normal: n, point: vec3(qx, qy, 0.0) })
-    }
+  let qx = clampFloat(c.cx, b.minX, b.maxX);
+  let qy = clampFloat(c.cy, b.minY, b.maxY);
+  let dx = c.cx - qx;
+  let dy = c.cy - qy;
+  let d2 = dx * dx + dy * dy;
+  if (d2 > c.radius * c.radius) {
+    None
+  } else {
+    let dist = sqrt(d2);
+    let n = if (dist > 1.0e-9) vec3(dx / dist, dy / dist, 0.0) else vec3(0.0, 1.0, 0.0);
+    Some(OverlapHit { depth: c.radius - dist, normal: n, point: vec3(qx, qy, 0.0) })
+  }
 }
 
 pub def sphereOverlapHit(a: Sphere, b: Sphere): Option OverlapHit =
-    if (!sphereOverlaps(a, b)) {
-        None
-    } else {
-        let diff = a.center - b.center;
-        let dist = len3(diff);
-        let rSum = a.radius + b.radius;
-        let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
-        let pt = b.center + n * b.radius;
-        Some(OverlapHit { depth: rSum - dist, normal: n, point: pt })
-    }
+  if (!sphereOverlaps(a, b)) {
+    None
+  } else {
+    let diff = a.center - b.center;
+    let dist = len3(diff);
+    let rSum = a.radius + b.radius;
+    let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
+    let pt = b.center + n * b.radius;
+    Some(OverlapHit { depth: rSum - dist, normal: n, point: pt })
+  }
 
 pub def sphereAabb3OverlapHit(s: Sphere, b: Aabb3): Option OverlapHit = {
-    let q = closestPointOnAabb3(b, s.center);
-    let diff = s.center - q;
-    let d2 = len3Sq(diff);
-    if (d2 > s.radius * s.radius) {
-        None
-    } else {
-        let dist = sqrt(d2);
-        let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
-        Some(OverlapHit { depth: s.radius - dist, normal: n, point: q })
-    }
+  let q = closestPointOnAabb3(b, s.center);
+  let diff = s.center - q;
+  let d2 = len3Sq(diff);
+  if (d2 > s.radius * s.radius) {
+    None
+  } else {
+    let dist = sqrt(d2);
+    let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
+    Some(OverlapHit { depth: s.radius - dist, normal: n, point: q })
+  }
 }
 
 pub def capsuleOverlapHit(a: Capsule, b: Capsule): Option OverlapHit = {
-    let (c1, c2) = closestPointsSegmentSegment3(a.a, a.b, b.a, b.b);
-    let diff = c1 - c2;
-    let d2 = len3Sq(diff);
-    let rSum = a.radius + b.radius;
-    if (d2 > rSum * rSum) {
-        None
-    } else {
-        let dist = sqrt(d2);
-        let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
-        Some(OverlapHit { depth: rSum - dist, normal: n, point: c2 + n * b.radius })
-    }
+  let (c1, c2) = closestPointsSegmentSegment3(a.a, a.b, b.a, b.b);
+  let diff = c1 - c2;
+  let d2 = len3Sq(diff);
+  let rSum = a.radius + b.radius;
+  if (d2 > rSum * rSum) {
+    None
+  } else {
+    let dist = sqrt(d2);
+    let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
+    Some(OverlapHit { depth: rSum - dist, normal: n, point: c2 + n * b.radius })
+  }
 }
 
 pub def capsuleSphereOverlapHit(c: Capsule, s: Sphere): Option OverlapHit = {
-    let cp = closestPointOnSegment3(c.a, c.b, s.center);
-    let diff = cp - s.center;
-    let d2 = len3Sq(diff);
-    let rSum = c.radius + s.radius;
-    if (d2 > rSum * rSum) {
-        None
-    } else {
-        let dist = sqrt(d2);
-        let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
-        Some(OverlapHit { depth: rSum - dist, normal: n, point: s.center + n * s.radius })
-    }
+  let cp = closestPointOnSegment3(c.a, c.b, s.center);
+  let diff = cp - s.center;
+  let d2 = len3Sq(diff);
+  let rSum = c.radius + s.radius;
+  if (d2 > rSum * rSum) {
+    None
+  } else {
+    let dist = sqrt(d2);
+    let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
+    Some(OverlapHit { depth: rSum - dist, normal: n, point: s.center + n * s.radius })
+  }
 }
 
 pub def capsuleAabb3OverlapHit(c: Capsule, b: Aabb3): Option OverlapHit = {
-    let (sp, bp) = closestCapsuleSegmentToAabb3(c, b);
-    let diff = sp - bp;
-    let d2 = len3Sq(diff);
-    if (d2 > c.radius * c.radius) {
-        None
-    } else {
-        let dist = sqrt(d2);
-        let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
-        Some(OverlapHit { depth: c.radius - dist, normal: n, point: bp })
-    }
+  let (sp, bp) = closestCapsuleSegmentToAabb3(c, b);
+  let diff = sp - bp;
+  let d2 = len3Sq(diff);
+  if (d2 > c.radius * c.radius) {
+    None
+  } else {
+    let dist = sqrt(d2);
+    let n = if (dist > 1.0e-9) diff * (1.0 / dist) else vec3(0.0, 1.0, 0.0);
+    Some(OverlapHit { depth: c.radius - dist, normal: n, point: bp })
+  }
 }
 
 // ============================================================================
@@ -639,173 +639,173 @@ pub def capsuleAabb3OverlapHit(c: Capsule, b: Aabb3): Option OverlapHit = {
 // ============================================================================
 
 pub def ray2Aabb2Intersect(r: Ray2, b: Aabb2, maxT: Float): Option RayHit =
-    if (!isFinite(r.ox) || !isFinite(r.oy) || !isFinite(r.dx) || !isFinite(r.dy)
-        || !isFinite(maxT) || maxT < 0.0 || b.minX > b.maxX || b.minY > b.maxY) {
-        None
+  if (!isFinite(r.ox) || !isFinite(r.oy) || !isFinite(r.dx) || !isFinite(r.dy)
+    || !isFinite(maxT) || maxT < 0.0 || b.minX > b.maxX || b.minY > b.maxY) {
+    None
+  } else {
+    let sx = slabUpdate(r.ox, r.dx, b.minX, b.maxX, 0.0, maxT);
+    if (!sx.hit) {
+      None
     } else {
-        let sx = slabUpdate(r.ox, r.dx, b.minX, b.maxX, 0.0, maxT);
-        if (!sx.hit) {
-            None
+      let sy = slabUpdate(r.oy, r.dy, b.minY, b.maxY, sx.tMin, sx.tMax);
+      if (!sy.hit || sy.tMin < 0.0 || sy.tMin > maxT) {
+        None
+      } else {
+        let n = if (sy.entered) {
+          vec3(0.0, if (sy.enteredNeg) -1.0 else 1.0, 0.0)
+        } else if (sx.entered) {
+          vec3(if (sx.enteredNeg) -1.0 else 1.0, 0.0, 0.0)
         } else {
-            let sy = slabUpdate(r.oy, r.dy, b.minY, b.maxY, sx.tMin, sx.tMax);
-            if (!sy.hit || sy.tMin < 0.0 || sy.tMin > maxT) {
-                None
-            } else {
-                let n = if (sy.entered) {
-                    vec3(0.0, if (sy.enteredNeg) -1.0 else 1.0, 0.0)
-                } else if (sx.entered) {
-                    vec3(if (sx.enteredNeg) -1.0 else 1.0, 0.0, 0.0)
-                } else {
-                    vec3(0.0, 0.0, 0.0)
-                };
-                let p2 = ray2At(r, sy.tMin);
-                Some(RayHit { t: sy.tMin, point: vec3(p2.x, p2.y, 0.0), normal: n })
-            }
-        }
+          vec3(0.0, 0.0, 0.0)
+        };
+        let p2 = ray2At(r, sy.tMin);
+        Some(RayHit { t: sy.tMin, point: vec3(p2.x, p2.y, 0.0), normal: n })
+      }
     }
+  }
 
 pub def ray2CircleIntersect(r: Ray2, c: Circle, maxT: Float): Option RayHit = {
-    let mX = r.ox - c.cx;
-    let mY = r.oy - c.cy;
-    let a = r.dx * r.dx + r.dy * r.dy;
-    if (a <= 1.0e-18 || maxT < 0.0) {
-        None
+  let mX = r.ox - c.cx;
+  let mY = r.oy - c.cy;
+  let a = r.dx * r.dx + r.dy * r.dy;
+  if (a <= 1.0e-18 || maxT < 0.0) {
+    None
+  } else {
+    let b = mX * r.dx + mY * r.dy;
+    let cc = mX * mX + mY * mY - c.radius * c.radius;
+    let disc = b * b - a * cc;
+    if (disc < 0.0) {
+      None
     } else {
-        let b = mX * r.dx + mY * r.dy;
-        let cc = mX * mX + mY * mY - c.radius * c.radius;
-        let disc = b * b - a * cc;
-        if (disc < 0.0) {
-            None
-        } else {
-            let sq = sqrt(disc);
-            let t0 = (-b - sq) / a;
-            let t1 = (-b + sq) / a;
-            let tHit = if (t0 >= 0.0 && t0 <= maxT) t0
-                       else if (t1 >= 0.0 && t1 <= maxT) t1
-                       else -1.0;
-            if (tHit < 0.0) {
-                None
-            } else {
-                let p2 = ray2At(r, tHit);
-                let n2 = normalize2(vec2(p2.x - c.cx, p2.y - c.cy));
-                Some(RayHit { t: tHit, point: vec3(p2.x, p2.y, 0.0), normal: vec3(n2.x, n2.y, 0.0) })
-            }
-        }
+      let sq = sqrt(disc);
+      let t0 = (-b - sq) / a;
+      let t1 = (-b + sq) / a;
+      let tHit = if (t0 >= 0.0 && t0 <= maxT) t0
+        else if (t1 >= 0.0 && t1 <= maxT) t1
+        else -1.0;
+      if (tHit < 0.0) {
+        None
+      } else {
+        let p2 = ray2At(r, tHit);
+        let n2 = normalize2(vec2(p2.x - c.cx, p2.y - c.cy));
+        Some(RayHit { t: tHit, point: vec3(p2.x, p2.y, 0.0), normal: vec3(n2.x, n2.y, 0.0) })
+      }
     }
+  }
 }
 
 pub def ray3Aabb3Intersect(r: Ray3, b: Aabb3, maxT: Float): Option RayHit =
-    if (!isFinite(r.origin.x) || !isFinite(r.origin.y) || !isFinite(r.origin.z)
-        || !isFinite(r.dir.x) || !isFinite(r.dir.y) || !isFinite(r.dir.z)
-        || !isFinite(maxT) || maxT < 0.0
-        || b.minX > b.maxX || b.minY > b.maxY || b.minZ > b.maxZ) {
-        None
+  if (!isFinite(r.origin.x) || !isFinite(r.origin.y) || !isFinite(r.origin.z)
+    || !isFinite(r.dir.x) || !isFinite(r.dir.y) || !isFinite(r.dir.z)
+    || !isFinite(maxT) || maxT < 0.0
+    || b.minX > b.maxX || b.minY > b.maxY || b.minZ > b.maxZ) {
+    None
+  } else {
+    let sx = slabUpdate(r.origin.x, r.dir.x, b.minX, b.maxX, 0.0, maxT);
+    if (!sx.hit) {
+      None
     } else {
-        let sx = slabUpdate(r.origin.x, r.dir.x, b.minX, b.maxX, 0.0, maxT);
-        if (!sx.hit) {
-            None
+      let sy = slabUpdate(r.origin.y, r.dir.y, b.minY, b.maxY, sx.tMin, sx.tMax);
+      if (!sy.hit) {
+        None
+      } else {
+        let sz = slabUpdate(r.origin.z, r.dir.z, b.minZ, b.maxZ, sy.tMin, sy.tMax);
+        if (!sz.hit || sz.tMin < 0.0 || sz.tMin > maxT) {
+          None
         } else {
-            let sy = slabUpdate(r.origin.y, r.dir.y, b.minY, b.maxY, sx.tMin, sx.tMax);
-            if (!sy.hit) {
-                None
-            } else {
-                let sz = slabUpdate(r.origin.z, r.dir.z, b.minZ, b.maxZ, sy.tMin, sy.tMax);
-                if (!sz.hit || sz.tMin < 0.0 || sz.tMin > maxT) {
-                    None
-                } else {
-                    let n = if (sz.entered) {
-                        vec3(0.0, 0.0, if (sz.enteredNeg) -1.0 else 1.0)
-                    } else if (sy.entered) {
-                        vec3(0.0, if (sy.enteredNeg) -1.0 else 1.0, 0.0)
-                    } else if (sx.entered) {
-                        vec3(if (sx.enteredNeg) -1.0 else 1.0, 0.0, 0.0)
-                    } else {
-                        vec3(0.0, 0.0, 0.0)
-                    };
-                    Some(RayHit { t: sz.tMin, point: ray3At(r, sz.tMin), normal: n })
-                }
-            }
+          let n = if (sz.entered) {
+            vec3(0.0, 0.0, if (sz.enteredNeg) -1.0 else 1.0)
+          } else if (sy.entered) {
+            vec3(0.0, if (sy.enteredNeg) -1.0 else 1.0, 0.0)
+          } else if (sx.entered) {
+            vec3(if (sx.enteredNeg) -1.0 else 1.0, 0.0, 0.0)
+          } else {
+            vec3(0.0, 0.0, 0.0)
+          };
+          Some(RayHit { t: sz.tMin, point: ray3At(r, sz.tMin), normal: n })
         }
+      }
     }
+  }
 
 pub def ray3SphereIntersect(r: Ray3, s: Sphere, maxT: Float): Option RayHit = {
-    let m = r.origin - s.center;
-    let a = dot3(r.dir, r.dir);
-    if (a <= 1.0e-18 || maxT < 0.0) {
-        None
+  let m = r.origin - s.center;
+  let a = dot3(r.dir, r.dir);
+  if (a <= 1.0e-18 || maxT < 0.0) {
+    None
+  } else {
+    let b = dot3(m, r.dir);
+    let c = dot3(m, m) - s.radius * s.radius;
+    let disc = b * b - a * c;
+    if (disc < 0.0) {
+      None
     } else {
-        let b = dot3(m, r.dir);
-        let c = dot3(m, m) - s.radius * s.radius;
-        let disc = b * b - a * c;
-        if (disc < 0.0) {
-            None
-        } else {
-            let sq = sqrt(disc);
-            let t0 = (-b - sq) / a;
-            let t1 = (-b + sq) / a;
-            let tHit = if (t0 >= 0.0 && t0 <= maxT) t0
-                       else if (t1 >= 0.0 && t1 <= maxT) t1
-                       else -1.0;
-            if (tHit < 0.0) {
-                None
-            } else {
-                let pt = ray3At(r, tHit);
-                let n = normalize3(pt - s.center);
-                Some(RayHit { t: tHit, point: pt, normal: n })
-            }
-        }
+      let sq = sqrt(disc);
+      let t0 = (-b - sq) / a;
+      let t1 = (-b + sq) / a;
+      let tHit = if (t0 >= 0.0 && t0 <= maxT) t0
+        else if (t1 >= 0.0 && t1 <= maxT) t1
+        else -1.0;
+      if (tHit < 0.0) {
+        None
+      } else {
+        let pt = ray3At(r, tHit);
+        let n = normalize3(pt - s.center);
+        Some(RayHit { t: tHit, point: pt, normal: n })
+      }
     }
+  }
 }
 
 pub def ray3CapsuleIntersect(r: Ray3, cap: Capsule, maxT: Float): Option RayHit = {
-    let bestT = cell (maxT + 1.0);
-    let bestHit: Cell (Option RayHit) = cell None;
-    let consider = (cand: Option RayHit) -> match cand {
-        Some(h) if (h.t >= 0.0 && h.t <= maxT && h.t < @bestT) -> {
-            bestT <- h.t;
-            bestHit <- Some(h)
-        },
-        _ -> (),
-    };
-    // 1. Hemispherical end-caps at `cap.a` and `cap.b`.
-    consider(ray3SphereIntersect(r, sphere(cap.a, cap.radius), maxT));
-    consider(ray3SphereIntersect(r, sphere(cap.b, cap.radius), maxT));
-    // 2. Finite cylindrical body between `cap.a` and `cap.b`.
-    let ab = cap.b - cap.a;
-    let abLenSq = dot3(ab, ab);
-    if (abLenSq > 1.0e-12) {
-        let ao = r.origin - cap.a;
-        let dDotAb = dot3(r.dir, ab);
-        let aoDotAb = dot3(ao, ab);
-        let dPerp = r.dir - ab * (dDotAb / abLenSq);
-        let aoPerp = ao - ab * (aoDotAb / abLenSq);
-        let a = dot3(dPerp, dPerp);
-        if (a > 1.0e-18) {
-            let b = dot3(aoPerp, dPerp);
-            let c = dot3(aoPerp, aoPerp) - cap.radius * cap.radius;
-            let disc = b * b - a * c;
-            if (disc >= 0.0) {
-                let sq = sqrt(disc);
-                let t0 = (-b - sq) / a;
-                let t1 = (-b + sq) / a;
-                let tryCyl = (tVal: Float) -> {
-                    if (tVal >= 0.0 && tVal <= maxT && tVal < @bestT) {
-                        let proj = aoDotAb + tVal * dDotAb;
-                        if (proj >= 0.0 && proj <= abLenSq) {
-                            let pt = ray3At(r, tVal);
-                            let axisPt = cap.a + ab * (proj / abLenSq);
-                            let n = normalize3(pt - axisPt);
-                            bestT <- tVal;
-                            bestHit <- Some(RayHit { t: tVal, point: pt, normal: n })
-                        }
-                    }
-                };
-                tryCyl(t0);
-                tryCyl(t1)
+  let bestT = cell (maxT + 1.0);
+  let bestHit: Cell (Option RayHit) = cell None;
+  let consider = (cand: Option RayHit) -> match cand {
+    Some(h) if (h.t >= 0.0 && h.t <= maxT && h.t < @bestT) -> {
+      bestT <- h.t;
+      bestHit <- Some(h)
+    },
+    _ -> (),
+  };
+  // 1. Hemispherical end-caps at `cap.a` and `cap.b`.
+  consider(ray3SphereIntersect(r, sphere(cap.a, cap.radius), maxT));
+  consider(ray3SphereIntersect(r, sphere(cap.b, cap.radius), maxT));
+  // 2. Finite cylindrical body between `cap.a` and `cap.b`.
+  let ab = cap.b - cap.a;
+  let abLenSq = dot3(ab, ab);
+  if (abLenSq > 1.0e-12) {
+    let ao = r.origin - cap.a;
+    let dDotAb = dot3(r.dir, ab);
+    let aoDotAb = dot3(ao, ab);
+    let dPerp = r.dir - ab * (dDotAb / abLenSq);
+    let aoPerp = ao - ab * (aoDotAb / abLenSq);
+    let a = dot3(dPerp, dPerp);
+    if (a > 1.0e-18) {
+      let b = dot3(aoPerp, dPerp);
+      let c = dot3(aoPerp, aoPerp) - cap.radius * cap.radius;
+      let disc = b * b - a * c;
+      if (disc >= 0.0) {
+        let sq = sqrt(disc);
+        let t0 = (-b - sq) / a;
+        let t1 = (-b + sq) / a;
+        let tryCyl = (tVal: Float) -> {
+          if (tVal >= 0.0 && tVal <= maxT && tVal < @bestT) {
+            let proj = aoDotAb + tVal * dDotAb;
+            if (proj >= 0.0 && proj <= abLenSq) {
+              let pt = ray3At(r, tVal);
+              let axisPt = cap.a + ab * (proj / abLenSq);
+              let n = normalize3(pt - axisPt);
+              bestT <- tVal;
+              bestHit <- Some(RayHit { t: tVal, point: pt, normal: n })
             }
-        }
-    };
-    @bestHit
+          }
+        };
+        tryCyl(t0);
+        tryCyl(t1)
+      }
+    }
+  };
+  @bestHit
 }
 
 // ============================================================================
@@ -814,50 +814,50 @@ pub def ray3CapsuleIntersect(r: Ray3, cap: Capsule, maxT: Float): Option RayHit 
 
 /// Sweep moving `Aabb2` by `delta` against static `obstacle` (t in `[0, 1]`).
 pub def sweepAabb2(moving: Aabb2, delta: Vec2, obstacle: Aabb2): Option SweepHit = {
-    let hx = 0.5 * (moving.maxX - moving.minX);
-    let hy = 0.5 * (moving.maxY - moving.minY);
-    let cx = 0.5 * (moving.minX + moving.maxX);
-    let cy = 0.5 * (moving.minY + moving.maxY);
-    let expanded = aabb2(obstacle.minX - hx, obstacle.minY - hy, obstacle.maxX + hx, obstacle.maxY + hy);
-    match ray2Aabb2Intersect(ray2(cx, cy, delta.x, delta.y), expanded, 1.0) {
-        Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
-        None -> None,
-    }
+  let hx = 0.5 * (moving.maxX - moving.minX);
+  let hy = 0.5 * (moving.maxY - moving.minY);
+  let cx = 0.5 * (moving.minX + moving.maxX);
+  let cy = 0.5 * (moving.minY + moving.maxY);
+  let expanded = aabb2(obstacle.minX - hx, obstacle.minY - hy, obstacle.maxX + hx, obstacle.maxY + hy);
+  match ray2Aabb2Intersect(ray2(cx, cy, delta.x, delta.y), expanded, 1.0) {
+    Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
+    None -> None,
+  }
 }
 
 /// Sweep moving `Aabb3` by `delta` against static `obstacle` (t in `[0, 1]`).
 pub def sweepAabb3(moving: Aabb3, delta: Vec3, obstacle: Aabb3): Option SweepHit = {
-    let half = aabb3Size(moving) * 0.5;
-    let center = aabb3Center(moving);
-    let expanded = aabb3(
-        obstacle.minX - half.x, obstacle.minY - half.y, obstacle.minZ - half.z,
-        obstacle.maxX + half.x, obstacle.maxY + half.y, obstacle.maxZ + half.z,
-    );
-    match ray3Aabb3Intersect(ray3(center, delta), expanded, 1.0) {
-        Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
-        None -> None,
-    }
+  let half = aabb3Size(moving) * 0.5;
+  let center = aabb3Center(moving);
+  let expanded = aabb3(
+    obstacle.minX - half.x, obstacle.minY - half.y, obstacle.minZ - half.z,
+    obstacle.maxX + half.x, obstacle.maxY + half.y, obstacle.maxZ + half.z,
+  );
+  match ray3Aabb3Intersect(ray3(center, delta), expanded, 1.0) {
+    Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
+    None -> None,
+  }
 }
 
 /// Sweep `Circle` by `delta` against static `Aabb2` (conservative expanded AABB slab).
 pub def sweepCircleAabb2(c: Circle, delta: Vec2, box: Aabb2): Option SweepHit = {
-    let expanded = aabb2(box.minX - c.radius, box.minY - c.radius, box.maxX + c.radius, box.maxY + c.radius);
-    match ray2Aabb2Intersect(ray2(c.cx, c.cy, delta.x, delta.y), expanded, 1.0) {
-        Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
-        None -> None,
-    }
+  let expanded = aabb2(box.minX - c.radius, box.minY - c.radius, box.maxX + c.radius, box.maxY + c.radius);
+  match ray2Aabb2Intersect(ray2(c.cx, c.cy, delta.x, delta.y), expanded, 1.0) {
+    Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
+    None -> None,
+  }
 }
 
 /// Sweep `Sphere` by `delta` against static `Aabb3`.
 pub def sweepSphereAabb3(s: Sphere, delta: Vec3, box: Aabb3): Option SweepHit = {
-    let expanded = aabb3(
-        box.minX - s.radius, box.minY - s.radius, box.minZ - s.radius,
-        box.maxX + s.radius, box.maxY + s.radius, box.maxZ + s.radius,
-    );
-    match ray3Aabb3Intersect(ray3(s.center, delta), expanded, 1.0) {
-        Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
-        None -> None,
-    }
+  let expanded = aabb3(
+    box.minX - s.radius, box.minY - s.radius, box.minZ - s.radius,
+    box.maxX + s.radius, box.maxY + s.radius, box.maxZ + s.radius,
+  );
+  match ray3Aabb3Intersect(ray3(s.center, delta), expanded, 1.0) {
+    Some(h) -> Some(SweepHit { t: h.t, point: h.point, normal: h.normal }),
+    None -> None,
+  }
 }
 
 // ============================================================================
@@ -865,71 +865,71 @@ pub def sweepSphereAabb3(s: Sphere, delta: Vec3, box: Aabb3): Option SweepHit = 
 // ============================================================================
 
 pub def colliderBounds3(col: Collider): Aabb3 = match col {
-    ColAabb2(b) -> aabb3(b.minX, b.minY, -0.5, b.maxX, b.maxY, 0.5),
-    ColCircle(c) -> aabb3(c.cx - c.radius, c.cy - c.radius, -0.5, c.cx + c.radius, c.cy + c.radius, 0.5),
-    ColAabb3(b) -> b,
-    ColSphere(s) -> aabb3(
-        s.center.x - s.radius, s.center.y - s.radius, s.center.z - s.radius,
-        s.center.x + s.radius, s.center.y + s.radius, s.center.z + s.radius,
-    ),
-    ColCapsule(c) -> aabb3(
-        minF(c.a.x, c.b.x) - c.radius,
-        minF(c.a.y, c.b.y) - c.radius,
-        minF(c.a.z, c.b.z) - c.radius,
-        maxF(c.a.x, c.b.x) + c.radius,
-        maxF(c.a.y, c.b.y) + c.radius,
-        maxF(c.a.z, c.b.z) + c.radius,
-    ),
+  ColAabb2(b) -> aabb3(b.minX, b.minY, -0.5, b.maxX, b.maxY, 0.5),
+  ColCircle(c) -> aabb3(c.cx - c.radius, c.cy - c.radius, -0.5, c.cx + c.radius, c.cy + c.radius, 0.5),
+  ColAabb3(b) -> b,
+  ColSphere(s) -> aabb3(
+    s.center.x - s.radius, s.center.y - s.radius, s.center.z - s.radius,
+    s.center.x + s.radius, s.center.y + s.radius, s.center.z + s.radius,
+  ),
+  ColCapsule(c) -> aabb3(
+    minF(c.a.x, c.b.x) - c.radius,
+    minF(c.a.y, c.b.y) - c.radius,
+    minF(c.a.z, c.b.z) - c.radius,
+    maxF(c.a.x, c.b.x) + c.radius,
+    maxF(c.a.y, c.b.y) + c.radius,
+    maxF(c.a.z, c.b.z) + c.radius,
+  ),
 }
 
 pub def colliderBounds2(col: Collider): Aabb2 = {
-    let b3 = colliderBounds3(col);
-    aabb2(b3.minX, b3.minY, b3.maxX, b3.maxY)
+  let b3 = colliderBounds3(col);
+  aabb2(b3.minX, b3.minY, b3.maxX, b3.maxY)
 }
 
 pub def colliderTranslate(col: Collider, delta: Vec3): Collider = match col {
-    ColAabb2(b) -> ColAabb2(aabb2Translate(b, delta.x, delta.y)),
-    ColCircle(c) -> ColCircle(circleTranslate(c, delta.x, delta.y)),
-    ColAabb3(b) -> ColAabb3(aabb3Translate(b, delta)),
-    ColSphere(s) -> ColSphere(sphereTranslate(s, delta)),
-    ColCapsule(c) -> ColCapsule(capsuleTranslate(c, delta)),
+  ColAabb2(b) -> ColAabb2(aabb2Translate(b, delta.x, delta.y)),
+  ColCircle(c) -> ColCircle(circleTranslate(c, delta.x, delta.y)),
+  ColAabb3(b) -> ColAabb3(aabb3Translate(b, delta)),
+  ColSphere(s) -> ColSphere(sphereTranslate(s, delta)),
+  ColCapsule(c) -> ColCapsule(capsuleTranslate(c, delta)),
 }
 
 def flipHit(h: Option OverlapHit): Option OverlapHit = match h {
-    Some(o) -> Some(OverlapHit { depth: o.depth, normal: -o.normal, point: o.point }),
-    None -> None,
+  Some(o) -> Some(OverlapHit { depth: o.depth, normal: -o.normal, point: o.point }),
+  None -> None,
 }
 
 /// Unified overlap check across all 2D and 3D collider combinations.
 pub def overlapColliders(a: Collider, b: Collider): Option OverlapHit = match (a, b) {
-    (ColAabb2(ba), ColAabb2(bb)) -> aabb2OverlapHit(ba, bb),
-    (ColCircle(ca), ColCircle(cb)) -> circleOverlapHit(ca, cb),
-    (ColCircle(c), ColAabb2(bx)) -> circleAabb2OverlapHit(c, bx),
-    (ColAabb2(bx), ColCircle(c)) -> flipHit(circleAabb2OverlapHit(c, bx)),
-    (ColAabb3(ba), ColAabb3(bb)) -> aabb3OverlapHit(ba, bb),
-    (ColSphere(sa), ColSphere(sb)) -> sphereOverlapHit(sa, sb),
-    (ColSphere(s), ColAabb3(bx)) -> sphereAabb3OverlapHit(s, bx),
-    (ColAabb3(bx), ColSphere(s)) -> flipHit(sphereAabb3OverlapHit(s, bx)),
-    (ColCapsule(ca), ColCapsule(cb)) -> capsuleOverlapHit(ca, cb),
-    (ColCapsule(c), ColSphere(s)) -> capsuleSphereOverlapHit(c, s),
-    (ColSphere(s), ColCapsule(c)) -> flipHit(capsuleSphereOverlapHit(c, s)),
-    (ColCapsule(c), ColAabb3(bx)) -> capsuleAabb3OverlapHit(c, bx),
-    (ColAabb3(bx), ColCapsule(c)) -> flipHit(capsuleAabb3OverlapHit(c, bx)),
-    // Mixed 2D <-> 3D fallback via exact 3D AABB/Sphere/Capsule lift.
-    (ColAabb2(ba), ColSphere(s)) -> flipHit(sphereAabb3OverlapHit(s, colliderBounds3(ColAabb2(ba)))),
-    (ColSphere(s), ColAabb2(ba)) -> sphereAabb3OverlapHit(s, colliderBounds3(ColAabb2(ba))),
-    (ColAabb2(ba), ColCapsule(c)) -> flipHit(capsuleAabb3OverlapHit(c, colliderBounds3(ColAabb2(ba)))),
-    (ColCapsule(c), ColAabb2(ba)) -> capsuleAabb3OverlapHit(c, colliderBounds3(ColAabb2(ba))),
-    _ -> aabb3OverlapHit(colliderBounds3(a), colliderBounds3(b)),
+  (ColAabb2(ba), ColAabb2(bb)) -> aabb2OverlapHit(ba, bb),
+  (ColCircle(ca), ColCircle(cb)) -> circleOverlapHit(ca, cb),
+  (ColCircle(c), ColAabb2(bx)) -> circleAabb2OverlapHit(c, bx),
+  (ColAabb2(bx), ColCircle(c)) -> flipHit(circleAabb2OverlapHit(c, bx)),
+  (ColAabb3(ba), ColAabb3(bb)) -> aabb3OverlapHit(ba, bb),
+  (ColSphere(sa), ColSphere(sb)) -> sphereOverlapHit(sa, sb),
+  (ColSphere(s), ColAabb3(bx)) -> sphereAabb3OverlapHit(s, bx),
+  (ColAabb3(bx), ColSphere(s)) -> flipHit(sphereAabb3OverlapHit(s, bx)),
+  (ColCapsule(ca), ColCapsule(cb)) -> capsuleOverlapHit(ca, cb),
+  (ColCapsule(c), ColSphere(s)) -> capsuleSphereOverlapHit(c, s),
+  (ColSphere(s), ColCapsule(c)) -> flipHit(capsuleSphereOverlapHit(c, s)),
+  (ColCapsule(c), ColAabb3(bx)) -> capsuleAabb3OverlapHit(c, bx),
+  (ColAabb3(bx), ColCapsule(c)) -> flipHit(capsuleAabb3OverlapHit(c, bx)),
+  // Mixed 2D <-> 3D fallback via exact 3D AABB/Sphere/Capsule lift.
+  (ColAabb2(ba), ColSphere(s)) -> flipHit(sphereAabb3OverlapHit(s, colliderBounds3(ColAabb2(ba)))),
+  (ColSphere(s), ColAabb2(ba)) -> sphereAabb3OverlapHit(s, colliderBounds3(ColAabb2(ba))),
+  (ColAabb2(ba), ColCapsule(c)) -> flipHit(capsuleAabb3OverlapHit(c, colliderBounds3(ColAabb2(ba)))),
+  (ColCapsule(c), ColAabb2(ba)) -> capsuleAabb3OverlapHit(c, colliderBounds3(ColAabb2(ba))),
+  _ -> aabb3OverlapHit(colliderBounds3(a), colliderBounds3(b)),
 }
 
 /// Unified 3D raycast against any 2D or 3D collider.
 pub def raycastCollider(ray: Ray3, col: Collider, maxT: Float): Option RayHit = match col {
-    ColAabb2(b) -> ray2Aabb2Intersect(ray2(ray.origin.x, ray.origin.y, ray.dir.x, ray.dir.y), b, maxT),
-    ColCircle(c) -> ray2CircleIntersect(ray2(ray.origin.x, ray.origin.y, ray.dir.x, ray.dir.y), c, maxT),
-    ColAabb3(b) -> ray3Aabb3Intersect(ray, b, maxT),
-    ColSphere(s) -> ray3SphereIntersect(ray, s, maxT),
-    ColCapsule(c) -> ray3CapsuleIntersect(ray, c, maxT),
+  ColAabb2(b) -> ray2Aabb2Intersect(ray2(ray.origin.x, ray.origin.y, ray.dir.x, ray.dir.y), b, maxT),
+  ColCircle(c) -> ray2CircleIntersect(ray2(ray.origin.x, ray.origin.y, ray.dir.x, ray.dir.y), c, maxT),
+  ColAabb3(b) -> ray3Aabb3Intersect(ray, b, maxT),
+  ColSphere(s) -> ray3SphereIntersect(ray, s, maxT),
+  ColCapsule(c) -> ray3CapsuleIntersect(ray, c, maxT),
 }
 
 // ============================================================================
@@ -937,29 +937,29 @@ pub def raycastCollider(ray: Ray3, col: Collider, maxT: Float): Option RayHit = 
 // ============================================================================
 
 def sortAndDedupInts(xs: Vec Int): Vec Int = {
-    let n = vecLen(xs);
-    // Insertion sort is O(k log k) / O(k^2) on small query sets and 100% deterministic.
-    let i = cell 1;
-    while (@i < n) {
-        let key = vecAt(xs, @i);
-        let j = cell (@i - 1);
-        while (@j >= 0 && vecAt(xs, @j) > key) {
-            vecSet(xs, @j + 1, vecAt(xs, @j));
-            j <- @j - 1
-        };
-        vecSet(xs, @j + 1, key);
-        i <- @i + 1
+  let n = vecLen(xs);
+  // Insertion sort is O(k log k) / O(k^2) on small query sets and 100% deterministic.
+  let i = cell 1;
+  while (@i < n) {
+    let key = vecAt(xs, @i);
+    let j = cell (@i - 1);
+    while (@j >= 0 && vecAt(xs, @j) > key) {
+      vecSet(xs, @j + 1, vecAt(xs, @j));
+      j <- @j - 1
     };
-    let out: Vec Int = vecNew();
-    let k = cell 0;
-    while (@k < n) {
-        let v = vecAt(xs, @k);
-        if (vecLen(out) == 0 || vecAt(out, vecLen(out) - 1) != v) {
-            vecPush(out, v)
-        };
-        k <- @k + 1
+    vecSet(xs, @j + 1, key);
+    i <- @i + 1
+  };
+  let out: Vec Int = vecNew();
+  let k = cell 0;
+  while (@k < n) {
+    let v = vecAt(xs, @k);
+    if (vecLen(out) == 0 || vecAt(out, vecLen(out) - 1) != v) {
+      vecPush(out, v)
     };
-    out
+    k <- @k + 1
+  };
+  out
 }
 
 // ============================================================================
@@ -967,120 +967,120 @@ def sortAndDedupInts(xs: Vec Int): Vec Int = {
 // ============================================================================
 
 pub opaque data Grid2 {
-    cellSize: Float,
-    cells: Map (Int, Int) (Vec Int),
+  cellSize: Float,
+  cells: Map (Int, Int)(Vec Int),
 }
 
 pub def grid2New(cellSize: Float): Grid2 = {
-    let safeSize = if (isFinite(cellSize) && cellSize > 1.0e-6) cellSize else 1.0;
-    Grid2 { cellSize: safeSize, cells: mapNew() }
+  let safeSize = if (isFinite(cellSize) && cellSize > 1.0e-6) cellSize else 1.0;
+  Grid2 { cellSize: safeSize, cells: mapNew() }
 }
 
 pub def grid2Clear(g: Grid2): Void = mapClear(g.cells)
 
 def grid2Coord(v: Float, cellSize: Float): Int = {
-    let q = floor(v / cellSize);
-    if (isFinite(q)) {
-        if (q < -1000000.0) -1000000
-        else if (q > 1000000.0) 1000000
-        else floatToInt(q)
-    } else {
-        0
-    }
+  let q = floor(v / cellSize);
+  if (isFinite(q)) {
+    if (q < -1000000.0) -1000000
+    else if (q > 1000000.0) 1000000
+    else floatToInt(q)
+  } else {
+    0
+  }
 }
 
 pub def grid2Insert(g: Grid2, id: Int, bounds: Aabb2): Void = {
-    let x0 = grid2Coord(bounds.minX, g.cellSize);
-    let y0 = grid2Coord(bounds.minY, g.cellSize);
-    let x1 = grid2Coord(bounds.maxX, g.cellSize);
-    let y1 = grid2Coord(bounds.maxY, g.cellSize);
-    let nx = gridSpanCap(x0, x1, 64);
-    let ny = gridSpanCap(y0, y1, 64);
-    let dy = cell 0;
-    while (@dy < ny) {
-        let dx = cell 0;
-        while (@dx < nx) {
-            let key = (x0 + @dx, y0 + @dy);
-            match mapGet(g.cells, key) {
-                Some(bucket) -> vecPush(bucket, id),
-                None -> {
-                    let bucket: Vec Int = vecNew();
-                    vecPush(bucket, id);
-                    mapInsert(g.cells, key, bucket)
-                },
-            };
-            dx <- @dx + 1
-        };
-        dy <- @dy + 1
-    }
+  let x0 = grid2Coord(bounds.minX, g.cellSize);
+  let y0 = grid2Coord(bounds.minY, g.cellSize);
+  let x1 = grid2Coord(bounds.maxX, g.cellSize);
+  let y1 = grid2Coord(bounds.maxY, g.cellSize);
+  let nx = gridSpanCap(x0, x1, 64);
+  let ny = gridSpanCap(y0, y1, 64);
+  let dy = cell 0;
+  while (@dy < ny) {
+    let dx = cell 0;
+    while (@dx < nx) {
+      let key = (x0 + @dx, y0 + @dy);
+      match mapGet(g.cells, key) {
+        Some(bucket) -> vecPush(bucket, id),
+        None -> {
+          let bucket: Vec Int = vecNew();
+          vecPush(bucket, id);
+          mapInsert(g.cells, key, bucket)
+        },
+      };
+      dx <- @dx + 1
+    };
+    dy <- @dy + 1
+  }
 }
 
 /// Deterministic sorted, deduplicated candidate IDs intersecting `bounds`.
 pub def grid2QueryAabb(g: Grid2, bounds: Aabb2): Vec Int = {
-    let raw: Vec Int = vecNew();
-    let x0 = grid2Coord(bounds.minX, g.cellSize);
-    let y0 = grid2Coord(bounds.minY, g.cellSize);
-    let x1 = grid2Coord(bounds.maxX, g.cellSize);
-    let y1 = grid2Coord(bounds.maxY, g.cellSize);
-    let nx = gridSpanCap(x0, x1, 64);
-    let ny = gridSpanCap(y0, y1, 64);
-    let dy = cell 0;
-    while (@dy < ny) {
-        let dx = cell 0;
-        while (@dx < nx) {
-            match mapGet(g.cells, (x0 + @dx, y0 + @dy)) {
-                Some(bucket) -> {
-                    let k = cell 0;
-                    let bn = vecLen(bucket);
-                    while (@k < bn) {
-                        vecPush(raw, vecAt(bucket, @k));
-                        k <- @k + 1
-                    }
-                },
-                None -> (),
-            };
-            dx <- @dx + 1
-        };
-        dy <- @dy + 1
+  let raw: Vec Int = vecNew();
+  let x0 = grid2Coord(bounds.minX, g.cellSize);
+  let y0 = grid2Coord(bounds.minY, g.cellSize);
+  let x1 = grid2Coord(bounds.maxX, g.cellSize);
+  let y1 = grid2Coord(bounds.maxY, g.cellSize);
+  let nx = gridSpanCap(x0, x1, 64);
+  let ny = gridSpanCap(y0, y1, 64);
+  let dy = cell 0;
+  while (@dy < ny) {
+    let dx = cell 0;
+    while (@dx < nx) {
+      match mapGet(g.cells, (x0 + @dx, y0 + @dy)) {
+        Some(bucket) -> {
+          let k = cell 0;
+          let bn = vecLen(bucket);
+          while (@k < bn) {
+            vecPush(raw, vecAt(bucket, @k));
+            k <- @k + 1
+          }
+        },
+        None -> (),
+      };
+      dx <- @dx + 1
     };
-    sortAndDedupInts(raw)
+    dy <- @dy + 1
+  };
+  sortAndDedupInts(raw)
 }
 
 /// Deterministic 2D raycast over candidates inside the ray's bounding box.
 pub def grid2Raycast(
-    g: Grid2,
-    ray: Ray2,
-    maxT: Float,
-    testItem: (Int, Ray2, Float) -> Option RayHit
+  g: Grid2,
+  ray: Ray2,
+  maxT: Float,
+  testItem: (Int, Ray2, Float) -> Option RayHit
 ): Option SpatialHit = {
-    let pEnd = ray2At(ray, maxT);
-    let qBox = aabb2(
-        minF(ray.ox, pEnd.x), minF(ray.oy, pEnd.y),
-        maxF(ray.ox, pEnd.x), maxF(ray.oy, pEnd.y),
-    );
-    let cands = grid2QueryAabb(g, qBox);
-    let bestT = cell (maxT + 1.0);
-    let best: Cell (Option SpatialHit) = cell None;
-    let i = cell 0;
-    let n = vecLen(cands);
-    while (@i < n) {
-        let id = vecAt(cands, @i);
-        match testItem(id, ray, maxT) {
-            Some(h) if (h.t >= 0.0 && h.t <= maxT && h.t < @bestT) -> {
-                bestT <- h.t;
-                best <- Some(SpatialHit {
-                    targetId: id,
-                    t: h.t,
-                    point: h.point,
-                    normal: h.normal,
-                    penetration: 0.0,
-                })
-            },
-            _ -> (),
-        };
-        i <- @i + 1
+  let pEnd = ray2At(ray, maxT);
+  let qBox = aabb2(
+    minF(ray.ox, pEnd.x), minF(ray.oy, pEnd.y),
+    maxF(ray.ox, pEnd.x), maxF(ray.oy, pEnd.y),
+  );
+  let cands = grid2QueryAabb(g, qBox);
+  let bestT = cell (maxT + 1.0);
+  let best: Cell (Option SpatialHit) = cell None;
+  let i = cell 0;
+  let n = vecLen(cands);
+  while (@i < n) {
+    let id = vecAt(cands, @i);
+    match testItem(id, ray, maxT) {
+      Some(h) if (h.t >= 0.0 && h.t <= maxT && h.t < @bestT) -> {
+        bestT <- h.t;
+        best <- Some(SpatialHit {
+          targetId: id,
+          t: h.t,
+          point: h.point,
+          normal: h.normal,
+          penetration: 0.0,
+        })
+      },
+      _ -> (),
     };
-    @best
+    i <- @i + 1
+  };
+  @best
 }
 
 // ============================================================================
@@ -1088,192 +1088,192 @@ pub def grid2Raycast(
 // ============================================================================
 
 pub data Bvh3Item {
-    id: Int,
-    bounds: Aabb3,
+  id: Int,
+  bounds: Aabb3,
 } : Eq
 
 data Bvh3Node {
-    bounds: Aabb3,
-    left: Int,
-    right: Int,
-    count: Int,
+  bounds: Aabb3,
+  left: Int,
+  right: Int,
+  count: Int,
 }
 
 pub opaque data Bvh3 {
-    nodes: Vec Bvh3Node,
-    items: Vec Bvh3Item,
+  nodes: Vec Bvh3Node,
+  items: Vec Bvh3Item,
 }
 
 def bvh3BuildRange(
-    nodes: Vec Bvh3Node,
-    items: Vec Bvh3Item,
-    start: Int,
-    count: Int,
-    depth: Int
+  nodes: Vec Bvh3Node,
+  items: Vec Bvh3Item,
+  start: Int,
+  count: Int,
+  depth: Int
 ): Int = {
-    let nodeIdx = vecLen(nodes);
-    let bounds = cell aabb3Empty();
-    let cMin = cell vec3(1.0e30, 1.0e30, 1.0e30);
-    let cMax = cell vec3(-1.0e30, -1.0e30, -1.0e30);
-    let i = cell start;
-    while (@i < start + count) {
-        let it = vecAt(items, @i);
-        bounds <- aabb3Union(@bounds, it.bounds);
-        let c = aabb3Center(it.bounds);
-        cMin <- vec3(minF((@cMin).x, c.x), minF((@cMin).y, c.y), minF((@cMin).z, c.z));
-        cMax <- vec3(maxF((@cMax).x, c.x), maxF((@cMax).y, c.y), maxF((@cMax).z, c.z));
-        i <- @i + 1
+  let nodeIdx = vecLen(nodes);
+  let bounds = cell aabb3Empty();
+  let cMin = cell vec3(1.0e30, 1.0e30, 1.0e30);
+  let cMax = cell vec3(-1.0e30, -1.0e30, -1.0e30);
+  let i = cell start;
+  while (@i < start + count) {
+    let it = vecAt(items, @i);
+    bounds <- aabb3Union(@bounds, it.bounds);
+    let c = aabb3Center(it.bounds);
+    cMin <- vec3(minF((@cMin).x, c.x), minF((@cMin).y, c.y), minF((@cMin).z, c.z));
+    cMax <- vec3(maxF((@cMax).x, c.x), maxF((@cMax).y, c.y), maxF((@cMax).z, c.z));
+    i <- @i + 1
+  };
+  if (count <= 4 || depth >= 24) {
+    vecPush(nodes, Bvh3Node { bounds: @bounds, left: start, right: -1, count: count });
+    nodeIdx
+  } else {
+    let ext = @cMax - @cMin;
+    let axis = if (ext.y >= ext.x && ext.y >= ext.z) 1 else if (ext.z >= ext.x) 2 else 0;
+    let midVal = if (axis == 0) 0.5 * ((@cMin).x + (@cMax).x)
+      else if (axis == 1) 0.5 * ((@cMin).y + (@cMax).y)
+      else 0.5 * ((@cMin).z + (@cMax).z);
+    let lo = cell start;
+    let hi = cell (start + count - 1);
+    while (@lo <= @hi) {
+      let c = aabb3Center(vecAt(items, @lo).bounds);
+      let cv = if (axis == 0) c.x else if (axis == 1) c.y else c.z;
+      if (cv < midVal) {
+        lo <- @lo + 1
+      } else {
+        let tmp = vecAt(items, @lo);
+        vecSet(items, @lo, vecAt(items, @hi));
+        vecSet(items, @hi, tmp);
+        hi <- @hi - 1
+      }
     };
-    if (count <= 4 || depth >= 24) {
-        vecPush(nodes, Bvh3Node { bounds: @bounds, left: start, right: -1, count: count });
-        nodeIdx
-    } else {
-        let ext = @cMax - @cMin;
-        let axis = if (ext.y >= ext.x && ext.y >= ext.z) 1 else if (ext.z >= ext.x) 2 else 0;
-        let midVal = if (axis == 0) 0.5 * ((@cMin).x + (@cMax).x)
-                     else if (axis == 1) 0.5 * ((@cMin).y + (@cMax).y)
-                     else 0.5 * ((@cMin).z + (@cMax).z);
-        let lo = cell start;
-        let hi = cell (start + count - 1);
-        while (@lo <= @hi) {
-            let c = aabb3Center(vecAt(items, @lo).bounds);
-            let cv = if (axis == 0) c.x else if (axis == 1) c.y else c.z;
-            if (cv < midVal) {
-                lo <- @lo + 1
-            } else {
-                let tmp = vecAt(items, @lo);
-                vecSet(items, @lo, vecAt(items, @hi));
-                vecSet(items, @hi, tmp);
-                hi <- @hi - 1
-            }
-        };
-        let split = bvhSplitIndex(@lo - start, count);
-        vecPush(nodes, Bvh3Node { bounds: @bounds, left: -1, right: -1, count: 0 });
-        let lIdx = bvh3BuildRange(nodes, items, start, split, depth + 1);
-        let rIdx = bvh3BuildRange(nodes, items, start + split, count - split, depth + 1);
-        vecSet(nodes, nodeIdx, Bvh3Node { bounds: @bounds, left: lIdx, right: rIdx, count: 0 });
-        nodeIdx
-    }
+    let split = bvhSplitIndex(@lo - start, count);
+    vecPush(nodes, Bvh3Node { bounds: @bounds, left: -1, right: -1, count: 0 });
+    let lIdx = bvh3BuildRange(nodes, items, start, split, depth + 1);
+    let rIdx = bvh3BuildRange(nodes, items, start + split, count - split, depth + 1);
+    vecSet(nodes, nodeIdx, Bvh3Node { bounds: @bounds, left: lIdx, right: rIdx, count: 0 });
+    nodeIdx
+  }
 }
 
 /// Build a deterministic 3D AABB BVH (input items copied and sorted by `id` first for canonical layout).
 pub def bvh3Build(srcItems: Vec Bvh3Item): Bvh3 = {
-    let items: Vec Bvh3Item = vecNew();
-    let n = vecLen(srcItems);
-    let i = cell 0;
-    while (@i < n) {
-        vecPush(items, vecAt(srcItems, @i));
-        i <- @i + 1
+  let items: Vec Bvh3Item = vecNew();
+  let n = vecLen(srcItems);
+  let i = cell 0;
+  while (@i < n) {
+    vecPush(items, vecAt(srcItems, @i));
+    i <- @i + 1
+  };
+  // Canonical sort by item id before partitioning.
+  let s = cell 1;
+  while (@s < n) {
+    let key = vecAt(items, @s);
+    let j = cell (@s - 1);
+    while (@j >= 0 && vecAt(items, @j).id > key.id) {
+      vecSet(items, @j + 1, vecAt(items, @j));
+      j <- @j - 1
     };
-    // Canonical sort by item id before partitioning.
-    let s = cell 1;
-    while (@s < n) {
-        let key = vecAt(items, @s);
-        let j = cell (@s - 1);
-        while (@j >= 0 && vecAt(items, @j).id > key.id) {
-            vecSet(items, @j + 1, vecAt(items, @j));
-            j <- @j - 1
-        };
-        vecSet(items, @j + 1, key);
-        s <- @s + 1
-    };
-    let nodes: Vec Bvh3Node = vecNew();
-    if (n > 0) {
-        let _ = bvh3BuildRange(nodes, items, 0, n, 0);
-        ()
-    };
-    Bvh3 { nodes: nodes, items: items }
+    vecSet(items, @j + 1, key);
+    s <- @s + 1
+  };
+  let nodes: Vec Bvh3Node = vecNew();
+  if (n > 0) {
+    let _ = bvh3BuildRange(nodes, items, 0, n, 0);
+    ()
+  };
+  Bvh3 { nodes: nodes, items: items }
 }
 
 pub def bvh3NodeCount(bvh: Bvh3): Int = vecLen(bvh.nodes)
 
 /// Deterministic sorted item IDs overlapping `queryBox`.
 pub def bvh3QueryAabb(bvh: Bvh3, queryBox: Aabb3): Vec Int = {
-    let hits: Vec Int = vecNew();
-    if (vecLen(bvh.nodes) == 0) {
-        hits
-    } else {
-        let stack: Vec Int = vecNew();
-        vecPush(stack, 0);
-        while (vecLen(stack) > 0) {
-            let topIdx = vecLen(stack) - 1;
-            let nodeIdx = vecAt(stack, topIdx);
-            // Pop via explicit stack pointer or vecPop.
-            let _ = std.vec.vecPop(stack);
-            let node = vecAt(bvh.nodes, nodeIdx);
-            if (aabb3Overlaps(node.bounds, queryBox)) {
-                if (node.count > 0) {
-                    let k = cell node.left;
-                    while (@k < node.left + node.count) {
-                        let it = vecAt(bvh.items, @k);
-                        if (aabb3Overlaps(it.bounds, queryBox)) {
-                            vecPush(hits, it.id)
-                        };
-                        k <- @k + 1
-                    }
-                } else {
-                    if (node.right >= 0) vecPush(stack, node.right);
-                    if (node.left >= 0) vecPush(stack, node.left)
-                }
-            }
-        };
-        sortAndDedupInts(hits)
-    }
+  let hits: Vec Int = vecNew();
+  if (vecLen(bvh.nodes) == 0) {
+    hits
+  } else {
+    let stack: Vec Int = vecNew();
+    vecPush(stack, 0);
+    while (vecLen(stack) > 0) {
+      let topIdx = vecLen(stack) - 1;
+      let nodeIdx = vecAt(stack, topIdx);
+      // Pop via explicit stack pointer or vecPop.
+      let _ = std.vec.vecPop(stack);
+      let node = vecAt(bvh.nodes, nodeIdx);
+      if (aabb3Overlaps(node.bounds, queryBox)) {
+        if (node.count > 0) {
+          let k = cell node.left;
+          while (@k < node.left + node.count) {
+            let it = vecAt(bvh.items, @k);
+            if (aabb3Overlaps(it.bounds, queryBox)) {
+              vecPush(hits, it.id)
+            };
+            k <- @k + 1
+          }
+        } else {
+          if (node.right >= 0) vecPush(stack, node.right);
+          if (node.left >= 0) vecPush(stack, node.left)
+        }
+      }
+    };
+    sortAndDedupInts(hits)
+  }
 }
 
 /// Accelerated deterministic 3D raycast against `bvh` (ties broken by smaller `targetId`).
 pub def bvh3Raycast(
-    bvh: Bvh3,
-    ray: Ray3,
-    maxT: Float,
-    testItem: (Int, Ray3, Float) -> Option RayHit
+  bvh: Bvh3,
+  ray: Ray3,
+  maxT: Float,
+  testItem: (Int, Ray3, Float) -> Option RayHit
 ): Option SpatialHit =
-    if (vecLen(bvh.nodes) == 0) {
-        None
-    } else {
-        let bestT = cell maxT;
-        let bestId = cell 9223372036854775807;
-        let best: Cell (Option SpatialHit) = cell None;
-        let stack: Vec Int = vecNew();
-        vecPush(stack, 0);
-        while (vecLen(stack) > 0) {
-            let nodeIdx = match std.vec.vecPop(stack) { Some(v) -> v, None -> -1 };
-            if (nodeIdx >= 0) {
-                let node = vecAt(bvh.nodes, nodeIdx);
-                match ray3Aabb3Intersect(ray, node.bounds, @bestT) {
-                    Some(_) -> {
-                        if (node.count > 0) {
-                            let k = cell node.left;
-                            while (@k < node.left + node.count) {
-                                let it = vecAt(bvh.items, @k);
-                                match ray3Aabb3Intersect(ray, it.bounds, @bestT) {
-                                    Some(_) -> match testItem(it.id, ray, @bestT) {
-                                        Some(h) if (h.t >= 0.0 && h.t <= @bestT
-                                            && (h.t < @bestT || it.id < @bestId)) -> {
-                                            bestT <- h.t;
-                                            bestId <- it.id;
-                                            best <- Some(SpatialHit {
-                                                targetId: it.id,
-                                                t: h.t,
-                                                point: h.point,
-                                                normal: h.normal,
-                                                penetration: 0.0,
-                                            })
-                                        },
-                                        _ -> (),
-                                    },
-                                    None -> (),
-                                };
-                                k <- @k + 1
-                            }
-                        } else {
-                            if (node.right >= 0) vecPush(stack, node.right);
-                            if (node.left >= 0) vecPush(stack, node.left)
-                        }
+  if (vecLen(bvh.nodes) == 0) {
+    None
+  } else {
+    let bestT = cell maxT;
+    let bestId = cell 9223372036854775807;
+    let best: Cell (Option SpatialHit) = cell None;
+    let stack: Vec Int = vecNew();
+    vecPush(stack, 0);
+    while (vecLen(stack) > 0) {
+      let nodeIdx = match std.vec.vecPop(stack) { Some(v) -> v, None -> -1 };
+      if (nodeIdx >= 0) {
+        let node = vecAt(bvh.nodes, nodeIdx);
+        match ray3Aabb3Intersect(ray, node.bounds, @bestT) {
+          Some(_) -> {
+            if (node.count > 0) {
+              let k = cell node.left;
+              while (@k < node.left + node.count) {
+                let it = vecAt(bvh.items, @k);
+                match ray3Aabb3Intersect(ray, it.bounds, @bestT) {
+                  Some(_) -> match testItem(it.id, ray, @bestT) {
+                    Some(h) if (h.t >= 0.0 && h.t <= @bestT
+                      && (h.t < @bestT || it.id < @bestId)) -> {
+                      bestT <- h.t;
+                      bestId <- it.id;
+                      best <- Some(SpatialHit {
+                        targetId: it.id,
+                        t: h.t,
+                        point: h.point,
+                        normal: h.normal,
+                        penetration: 0.0,
+                      })
                     },
-                    None -> (),
-                }
+                    _ -> (),
+                  },
+                  None -> (),
+                };
+                k <- @k + 1
+              }
+            } else {
+              if (node.right >= 0) vecPush(stack, node.right);
+              if (node.left >= 0) vecPush(stack, node.left)
             }
-        };
-        @best
-    }
+          },
+          None -> (),
+        }
+      }
+    };
+    @best
+  }

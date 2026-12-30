@@ -13,132 +13,132 @@ use orrery.sim.math.{Vec2, Vec3, Quat, Transform, vec2, vec3, vec3Zero, vec3One,
 
 /// Clamp requested framebuffer dimension into `[minDim, maxDim]` (prevents OOM / zero-sized targets).
 pub verified def clampViewportDim(dim: Int, minDim: Int, maxDim: Int): Int
-    requires minDim >= 1 && minDim <= maxDim && maxDim <= 4096
-    ensures r -> r >= minDim && r <= maxDim
+  requires minDim >= 1 && minDim <= maxDim && maxDim <= 4096
+  ensures r -> r >= minDim && r <= maxDim
 = if (dim < minDim) minDim else if (dim > maxDim) maxDim else dim
 
 /// Verified pixel coordinate clamping (`0 <= px < extent`).
 pub verified def clampPixelCoord(px: Int, extent: Int): Int
-    requires extent >= 1 && extent <= 4096
-    ensures r -> r >= 0 && r < extent
+  requires extent >= 1 && extent <= 4096
+  ensures r -> r >= 0 && r < extent
 = if (px < 0) 0 else if (px >= extent) extent - 1 else px
 
 /// Verified normalized `[0, 1]` depth buffer write gate (`near < far`).
 pub verified def depthTestPass(newZ: Float, curZ: Float): Bool
-    ensures r -> r <==> (isFinite(newZ) && newZ >= 0.0 && newZ <= 1.0 && newZ < curZ)
+  ensures r -> r <==> (isFinite(newZ) && newZ >= 0.0 && newZ <= 1.0 && newZ < curZ)
 = isFinite(newZ) && newZ >= 0.0 && newZ <= 1.0 && newZ < curZ
 
 /// Verified linear distance fog blend factor clamped to `[0.0, 1.0]`.
 pub verified def fogFactorLinear(dist: Float, fogStart: Float, fogEnd: Float): Float
-    requires isFinite(dist) && isFinite(fogStart) && isFinite(fogEnd) && fogStart < fogEnd
-    ensures r -> isFinite(r) && r >= 0.0 && r <= 1.0
+  requires isFinite(dist) && isFinite(fogStart) && isFinite(fogEnd) && fogStart < fogEnd
+  ensures r -> isFinite(r) && r >= 0.0 && r <= 1.0
 = {
-    if (dist <= fogStart) {
-        0.0
-    } else if (dist >= fogEnd) {
-        1.0
-    } else {
-        clampFloat((dist - fogStart) / (fogEnd - fogStart), 0.0, 1.0)
-    }
+  if (dist <= fogStart) {
+    0.0
+  } else if (dist >= fogEnd) {
+    1.0
+  } else {
+    clampFloat((dist - fogStart) / (fogEnd - fogStart), 0.0, 1.0)
+  }
 }
 
 /// Verified NDC-to-screen integer pixel mapping (`[-1, 1]` -> `[0, extent - 1]`).
 pub def ndcToScreenX(ndcX: Float, width: Int): Float =
-    (ndcX * 0.5 + 0.5) * intToFloat(width)
+  (ndcX * 0.5 + 0.5) * intToFloat(width)
 
 /// Verified NDC-to-screen integer pixel mapping (`+1` top -> `0`, `-1` bottom -> `height`).
 pub def ndcToScreenY(ndcY: Float, height: Int): Float =
-    (0.5 - ndcY * 0.5) * intToFloat(height)
+  (0.5 - ndcY * 0.5) * intToFloat(height)
 
 // ============================================================================
 // Color & Lighting / Fog Types
 // ============================================================================
 
 pub data ColorRgb {
-    r: Float,
-    g: Float,
-    b: Float,
+  r: Float,
+  g: Float,
+  b: Float,
 } : Eq
 
 pub def rgb(r: Float, g: Float, b: Float): ColorRgb = ColorRgb {
-    r: clampFloat(r, 0.0, 1.0),
-    g: clampFloat(g, 0.0, 1.0),
-    b: clampFloat(b, 0.0, 1.0),
+  r: clampFloat(r, 0.0, 1.0),
+  g: clampFloat(g, 0.0, 1.0),
+  b: clampFloat(b, 0.0, 1.0),
 }
 
 pub def rgbLerp(a: ColorRgb, b: ColorRgb, t: Float): ColorRgb = {
-    let ct = clampFloat(t, 0.0, 1.0);
-    ColorRgb {
-        r: lerpF(a.r, b.r, ct),
-        g: lerpF(a.g, b.g, ct),
-        b: lerpF(a.b, b.b, ct),
-    }
+  let ct = clampFloat(t, 0.0, 1.0);
+  ColorRgb {
+    r: lerpF(a.r, b.r, ct),
+    g: lerpF(a.g, b.g, ct),
+    b: lerpF(a.b, b.b, ct),
+  }
 }
 
 pub data DirectionalLight {
-    dir: Vec3,         // Direction FROM surface toward light (normalized)
-    color: ColorRgb,
-    intensity: Float,
+  dir: Vec3, // Direction FROM surface toward light (normalized)
+  color: ColorRgb,
+  intensity: Float,
 } : Eq
 
 pub data AmbientLight {
-    color: ColorRgb,
-    intensity: Float,
+  color: ColorRgb,
+  intensity: Float,
 } : Eq
 
 pub data FogParams {
-    enabled: Bool,
-    color: ColorRgb,
-    startDist: Float,
-    endDist: Float,
+  enabled: Bool,
+  color: ColorRgb,
+  startDist: Float,
+  endDist: Float,
 } : Eq
 
 pub data SceneLighting {
-    sun: DirectionalLight,
-    ambient: AmbientLight,
-    fog: FogParams,
-    bgTop: ColorRgb,
-    bgBottom: ColorRgb,
+  sun: DirectionalLight,
+  ambient: AmbientLight,
+  fog: FogParams,
+  bgTop: ColorRgb,
+  bgBottom: ColorRgb,
 } : Eq
 
 pub def defaultLighting2d(): SceneLighting = SceneLighting {
-    sun: DirectionalLight { dir: normalize3(vec3(0.4, 0.7, 0.8)), color: rgb(1.0, 0.98, 0.94), intensity: 0.9 },
-    ambient: AmbientLight { color: rgb(0.92, 0.94, 0.98), intensity: 0.45 },
-    fog: FogParams { enabled: false, color: rgb(0.95, 0.96, 0.98), startDist: 40.0, endDist: 120.0 },
-    bgTop: rgb(0.96, 0.97, 0.98),
-    bgBottom: rgb(0.93, 0.94, 0.96),
+  sun: DirectionalLight { dir: normalize3(vec3(0.4, 0.7, 0.8)), color: rgb(1.0, 0.98, 0.94), intensity: 0.9 },
+  ambient: AmbientLight { color: rgb(0.92, 0.94, 0.98), intensity: 0.45 },
+  fog: FogParams { enabled: false, color: rgb(0.95, 0.96, 0.98), startDist: 40.0, endDist: 120.0 },
+  bgTop: rgb(0.96, 0.97, 0.98),
+  bgBottom: rgb(0.93, 0.94, 0.96),
 }
 
 pub def defaultLighting3d(): SceneLighting = SceneLighting {
-    sun: DirectionalLight { dir: normalize3(vec3(0.55, 0.82, 0.48)), color: rgb(1.0, 0.96, 0.90), intensity: 0.88 },
-    ambient: AmbientLight { color: rgb(0.76, 0.84, 0.96), intensity: 0.42 },
-    fog: FogParams { enabled: true, color: rgb(0.90, 0.93, 0.96), startDist: 18.0, endDist: 52.0 },
-    bgTop: rgb(0.84, 0.89, 0.95),
-    bgBottom: rgb(0.93, 0.95, 0.97),
+  sun: DirectionalLight { dir: normalize3(vec3(0.55, 0.82, 0.48)), color: rgb(1.0, 0.96, 0.90), intensity: 0.88 },
+  ambient: AmbientLight { color: rgb(0.76, 0.84, 0.96), intensity: 0.42 },
+  fog: FogParams { enabled: true, color: rgb(0.90, 0.93, 0.96), startDist: 18.0, endDist: 52.0 },
+  bgTop: rgb(0.84, 0.89, 0.95),
+  bgBottom: rgb(0.93, 0.95, 0.97),
 }
 
 /// Evaluate flat/Lambertian directional + ambient shading with subtle rim lift and optional fog.
 pub def shadeSurface(
-    baseColor: ColorRgb,
-    normal: Vec3,
-    camDist: Float,
-    lighting: SceneLighting
+  baseColor: ColorRgb,
+  normal: Vec3,
+  camDist: Float,
+  lighting: SceneLighting
 ): ColorRgb = {
-    let n = normalize3(normal);
-    let ndl = clampFloat(dot3(n, normalize3(lighting.sun.dir)), 0.0, 1.0);
-    let amb = lighting.ambient.intensity;
-    let sun = ndl * lighting.sun.intensity;
-    let hemi = 0.08 * clampFloat(n.y * 0.5 + 0.5, 0.0, 1.0);
-    let r = clampFloat(baseColor.r * (amb * lighting.ambient.color.r + sun * lighting.sun.color.r + hemi), 0.0, 1.0);
-    let g = clampFloat(baseColor.g * (amb * lighting.ambient.color.g + sun * lighting.sun.color.g + hemi), 0.0, 1.0);
-    let b = clampFloat(baseColor.b * (amb * lighting.ambient.color.b + sun * lighting.sun.color.b + hemi), 0.0, 1.0);
-    let lit = ColorRgb { r: r, g: g, b: b };
-    if (lighting.fog.enabled && lighting.fog.startDist < lighting.fog.endDist) {
-        let f = fogFactorLinear(camDist, lighting.fog.startDist, lighting.fog.endDist);
-        rgbLerp(lit, lighting.fog.color, f)
-    } else {
-        lit
-    }
+  let n = normalize3(normal);
+  let ndl = clampFloat(dot3(n, normalize3(lighting.sun.dir)), 0.0, 1.0);
+  let amb = lighting.ambient.intensity;
+  let sun = ndl * lighting.sun.intensity;
+  let hemi = 0.08 * clampFloat(n.y * 0.5 + 0.5, 0.0, 1.0);
+  let r = clampFloat(baseColor.r * (amb * lighting.ambient.color.r + sun * lighting.sun.color.r + hemi), 0.0, 1.0);
+  let g = clampFloat(baseColor.g * (amb * lighting.ambient.color.g + sun * lighting.sun.color.g + hemi), 0.0, 1.0);
+  let b = clampFloat(baseColor.b * (amb * lighting.ambient.color.b + sun * lighting.sun.color.b + hemi), 0.0, 1.0);
+  let lit = ColorRgb { r: r, g: g, b: b };
+  if (lighting.fog.enabled && lighting.fog.startDist < lighting.fog.endDist) {
+    let f = fogFactorLinear(camDist, lighting.fog.startDist, lighting.fog.endDist);
+    rgbLerp(lit, lighting.fog.color, f)
+  } else {
+    lit
+  }
 }
 
 // ============================================================================
@@ -146,199 +146,199 @@ pub def shadeSurface(
 // ============================================================================
 
 pub data CameraMode {
-    CamOrtho2D { viewWidth: Float, viewHeight: Float },
-    CamOblique25D { viewWidth: Float, viewHeight: Float, depthScale: Float, skewY: Float },
-    CamPerspective3D { fovYRad: Float, near: Float, far: Float },
+  CamOrtho2D { viewWidth: Float, viewHeight: Float },
+  CamOblique25D { viewWidth: Float, viewHeight: Float, depthScale: Float, skewY: Float },
+  CamPerspective3D { fovYRad: Float, near: Float, far: Float },
 } : Eq
 
 pub data Camera {
-    mode: CameraMode,
-    pos: Vec3,
-    target: Vec3,
-    up: Vec3,
-    zoom: Float,
+  mode: CameraMode,
+  pos: Vec3,
+  target: Vec3,
+  up: Vec3,
+  zoom: Float,
 } : Eq
 
 pub data ProjectedPoint {
-    x: Float,
-    y: Float,
-    depth: Float,   // normalized [0, 1]
-    camDist: Float,
-    visible: Bool,
+  x: Float,
+  y: Float,
+  depth: Float, // normalized [0, 1]
+  camDist: Float,
+  visible: Bool,
 } : Eq
 
 pub def camera2d(centerX: Float, centerY: Float, viewWidth: Float, viewHeight: Float): Camera = Camera {
-    mode: CamOrtho2D { viewWidth: if (viewWidth > 0.1) viewWidth else 16.0, viewHeight: if (viewHeight > 0.1) viewHeight else 9.0 },
-    pos: vec3(centerX, centerY, 20.0),
-    target: vec3(centerX, centerY, 0.0),
-    up: vec3(0.0, 1.0, 0.0),
-    zoom: 1.0,
+  mode: CamOrtho2D { viewWidth: if (viewWidth > 0.1) viewWidth else 16.0, viewHeight: if (viewHeight > 0.1) viewHeight else 9.0 },
+  pos: vec3(centerX, centerY, 20.0),
+  target: vec3(centerX, centerY, 0.0),
+  up: vec3(0.0, 1.0, 0.0),
+  zoom: 1.0,
 }
 
 pub def camera25d(centerX: Float, centerY: Float, viewWidth: Float, viewHeight: Float): Camera = Camera {
-    mode: CamOblique25D {
-        viewWidth: if (viewWidth > 0.1) viewWidth else 16.0,
-        viewHeight: if (viewHeight > 0.1) viewHeight else 9.0,
-        depthScale: 0.65,
-        skewY: 0.72,
-    },
-    pos: vec3(centerX, centerY, 20.0),
-    target: vec3(centerX, centerY, 0.0),
-    up: vec3(0.0, 1.0, 0.0),
-    zoom: 1.0,
+  mode: CamOblique25D {
+    viewWidth: if (viewWidth > 0.1) viewWidth else 16.0,
+    viewHeight: if (viewHeight > 0.1) viewHeight else 9.0,
+    depthScale: 0.65,
+    skewY: 0.72,
+  },
+  pos: vec3(centerX, centerY, 20.0),
+  target: vec3(centerX, centerY, 0.0),
+  up: vec3(0.0, 1.0, 0.0),
+  zoom: 1.0,
 }
 
 pub def camera3d(pos: Vec3, target: Vec3, fovYRad: Float, near: Float, far: Float): Camera = {
-    let n = if (near > 0.05) near else 0.1;
-    let f = if (far > n + 1.0) far else n + 100.0;
-    let fov = clampFloat(fovYRad, 0.25, 2.2);
-    Camera {
-        mode: CamPerspective3D { fovYRad: fov, near: n, far: f },
-        pos: pos,
-        target: target,
-        up: vec3(0.0, 1.0, 0.0),
-        zoom: 1.0,
-    }
+  let n = if (near > 0.05) near else 0.1;
+  let f = if (far > n + 1.0) far else n + 100.0;
+  let fov = clampFloat(fovYRad, 0.25, 2.2);
+  Camera {
+    mode: CamPerspective3D { fovYRad: fov, near: n, far: f },
+    pos: pos,
+    target: target,
+    up: vec3(0.0, 1.0, 0.0),
+    zoom: 1.0,
+  }
 }
 
 pub data CameraBasis {
-    forward: Vec3,
-    right: Vec3,
-    up: Vec3,
+  forward: Vec3,
+  right: Vec3,
+  up: Vec3,
 } : Eq
 
 pub def cameraBasis(cam: Camera): CameraBasis = {
-    let fwd = normalize3(cam.target - cam.pos);
-    let rRaw = cross3(fwd, cam.up);
-    let right = if (dot3(rRaw, rRaw) > 1.0e-10) normalize3(rRaw) else vec3(1.0, 0.0, 0.0);
-    let up = normalize3(cross3(right, fwd));
-    CameraBasis { forward: fwd, right: right, up: up }
+  let fwd = normalize3(cam.target - cam.pos);
+  let rRaw = cross3(fwd, cam.up);
+  let right = if (dot3(rRaw, rRaw) > 1.0e-10) normalize3(rRaw) else vec3(1.0, 0.0, 0.0);
+  let up = normalize3(cross3(right, fwd));
+  CameraBasis { forward: fwd, right: right, up: up }
 }
 
 /// tan(x) helper using `sin(x) / cos(x)` with finite guard.
 def tanSafe(rad: Float): Float = {
-    let c = cos(rad);
-    if (abs(c) < 1.0e-6) 1.0 else sin(rad) / c
+  let c = cos(rad);
+  if (abs(c) < 1.0e-6) 1.0 else sin(rad) / c
 }
 
 /// Project a world-space 3D point into viewport pixel coordinates + normalized `[0, 1]` depth.
 pub def cameraProjectPoint(cam: Camera, pt: Vec3, width: Int, height: Int): ProjectedPoint = {
-    let w = if (width < 1) 1 else width;
-    let h = if (height < 1) 1 else height;
-    let safeZoom = if (cam.zoom > 0.05) cam.zoom else 1.0;
-    match cam.mode {
-        CamOrtho2D { viewWidth, viewHeight } -> {
-            let hw = (viewWidth * 0.5) / safeZoom;
-            let hh = (viewHeight * 0.5) / safeZoom;
-            let ndcX = (pt.x - cam.target.x) / hw;
-            let ndcY = (pt.y - cam.target.y) / hh;
-            let depth = clampFloat(0.5 - (pt.z - cam.target.z) * 0.01, 0.0, 1.0);
-            ProjectedPoint {
-                x: ndcToScreenX(ndcX, w),
-                y: ndcToScreenY(ndcY, h),
-                depth: depth,
-                camDist: abs(cam.pos.z - pt.z),
-                visible: true,
-            }
-        },
-        CamOblique25D { viewWidth, viewHeight, depthScale, skewY } -> {
-            let hw = (viewWidth * 0.5) / safeZoom;
-            let hh = (viewHeight * 0.5) / safeZoom;
-            let dx = pt.x - cam.target.x;
-            let dy = (pt.y - cam.target.y) * skewY + pt.z * depthScale;
-            let ndcX = dx / hw;
-            let ndcY = dy / hh;
-            let depth = clampFloat(0.5 + (pt.y - cam.target.y) * 0.015 - pt.z * 0.02, 0.0, 1.0);
-            ProjectedPoint {
-                x: ndcToScreenX(ndcX, w),
-                y: ndcToScreenY(ndcY, h),
-                depth: depth,
-                camDist: abs(cam.pos.z - pt.z) + abs(pt.y - cam.target.y),
-                visible: true,
-            }
-        },
-        CamPerspective3D { fovYRad, near, far } -> {
-            let basis = cameraBasis(cam);
-            let rel = pt - cam.pos;
-            let vz = dot3(rel, basis.forward);
-            if (vz <= near * 0.5) {
-                ProjectedPoint { x: 0.0, y: 0.0, depth: 2.0, camDist: vz, visible: false }
-            } else {
-                let vx = dot3(rel, basis.right);
-                let vy = dot3(rel, basis.up);
-                let f = 1.0 / tanSafe(fovYRad * 0.5) * safeZoom;
-                let aspect = intToFloat(w) / intToFloat(h);
-                let ndcX = (vx * f) / (aspect * vz);
-                let ndcY = (vy * f) / vz;
-                let depth = (vz - near) / (far - near);
-                ProjectedPoint {
-                    x: ndcToScreenX(ndcX, w),
-                    y: ndcToScreenY(ndcY, h),
-                    depth: depth,
-                    camDist: vz,
-                    visible: vz >= near && vz <= far,
-                }
-            }
-        },
-    }
+  let w = if (width < 1) 1 else width;
+  let h = if (height < 1) 1 else height;
+  let safeZoom = if (cam.zoom > 0.05) cam.zoom else 1.0;
+  match cam.mode {
+    CamOrtho2D { viewWidth, viewHeight } -> {
+      let hw = (viewWidth * 0.5) / safeZoom;
+      let hh = (viewHeight * 0.5) / safeZoom;
+      let ndcX = (pt.x - cam.target.x) / hw;
+      let ndcY = (pt.y - cam.target.y) / hh;
+      let depth = clampFloat(0.5 - (pt.z - cam.target.z) * 0.01, 0.0, 1.0);
+      ProjectedPoint {
+        x: ndcToScreenX(ndcX, w),
+        y: ndcToScreenY(ndcY, h),
+        depth: depth,
+        camDist: abs(cam.pos.z - pt.z),
+        visible: true,
+      }
+    },
+    CamOblique25D { viewWidth, viewHeight, depthScale, skewY } -> {
+      let hw = (viewWidth * 0.5) / safeZoom;
+      let hh = (viewHeight * 0.5) / safeZoom;
+      let dx = pt.x - cam.target.x;
+      let dy = (pt.y - cam.target.y) * skewY + pt.z * depthScale;
+      let ndcX = dx / hw;
+      let ndcY = dy / hh;
+      let depth = clampFloat(0.5 + (pt.y - cam.target.y) * 0.015 - pt.z * 0.02, 0.0, 1.0);
+      ProjectedPoint {
+        x: ndcToScreenX(ndcX, w),
+        y: ndcToScreenY(ndcY, h),
+        depth: depth,
+        camDist: abs(cam.pos.z - pt.z) + abs(pt.y - cam.target.y),
+        visible: true,
+      }
+    },
+    CamPerspective3D { fovYRad, near, far } -> {
+      let basis = cameraBasis(cam);
+      let rel = pt - cam.pos;
+      let vz = dot3(rel, basis.forward);
+      if (vz <= near * 0.5) {
+        ProjectedPoint { x: 0.0, y: 0.0, depth: 2.0, camDist: vz, visible: false }
+      } else {
+        let vx = dot3(rel, basis.right);
+        let vy = dot3(rel, basis.up);
+        let f = 1.0 / tanSafe(fovYRad * 0.5) * safeZoom;
+        let aspect = intToFloat(w) / intToFloat(h);
+        let ndcX = (vx * f) / (aspect * vz);
+        let ndcY = (vy * f) / vz;
+        let depth = (vz - near) / (far - near);
+        ProjectedPoint {
+          x: ndcToScreenX(ndcX, w),
+          y: ndcToScreenY(ndcY, h),
+          depth: depth,
+          camDist: vz,
+          visible: vz >= near && vz <= far,
+        }
+      }
+    },
+  }
 }
 
 /// Pure column-major 4x4 matrix view+proj helper (ready for `three.sdr` GPU backend bridge).
 pub data Mat4 {
-    m00: Float, m01: Float, m02: Float, m03: Float,
-    m10: Float, m11: Float, m12: Float, m13: Float,
-    m20: Float, m21: Float, m22: Float, m23: Float,
-    m30: Float, m31: Float, m32: Float, m33: Float,
+  m00: Float, m01: Float, m02: Float, m03: Float,
+  m10: Float, m11: Float, m12: Float, m13: Float,
+  m20: Float, m21: Float, m22: Float, m23: Float,
+  m30: Float, m31: Float, m32: Float, m33: Float,
 } : Eq
 
 pub def cameraViewMatrix(cam: Camera): Mat4 = {
-    let b = cameraBasis(cam);
-    let tx = -dot3(b.right, cam.pos);
-    let ty = -dot3(b.up, cam.pos);
-    let tz = dot3(b.forward, cam.pos);
-    Mat4 {
-        m00: b.right.x, m01: b.up.x, m02: -b.forward.x, m03: 0.0,
-        m10: b.right.y, m11: b.up.y, m12: -b.forward.y, m13: 0.0,
-        m20: b.right.z, m21: b.up.z, m22: -b.forward.z, m23: 0.0,
-        m30: tx,        m31: ty,     m32: tz,           m33: 1.0,
-    }
+  let b = cameraBasis(cam);
+  let tx = -dot3(b.right, cam.pos);
+  let ty = -dot3(b.up, cam.pos);
+  let tz = dot3(b.forward, cam.pos);
+  Mat4 {
+    m00: b.right.x, m01: b.up.x, m02: -b.forward.x, m03: 0.0,
+    m10: b.right.y, m11: b.up.y, m12: -b.forward.y, m13: 0.0,
+    m20: b.right.z, m21: b.up.z, m22: -b.forward.z, m23: 0.0,
+    m30: tx, m31: ty, m32: tz, m33: 1.0,
+  }
 }
 
 pub def cameraProjMatrix(cam: Camera, aspect: Float): Mat4 = {
-    let a = if (aspect > 0.05) aspect else 1.7777778;
-    let z = if (cam.zoom > 0.05) cam.zoom else 1.0;
-    match cam.mode {
-        CamOrtho2D { viewWidth, viewHeight } -> {
-            let sx = 2.0 * z / viewWidth;
-            let sy = 2.0 * z / viewHeight;
-            Mat4 {
-                m00: sx,  m01: 0.0, m02: 0.0,   m03: 0.0,
-                m10: 0.0, m11: sy,  m12: 0.0,   m13: 0.0,
-                m20: 0.0, m21: 0.0, m22: -0.01, m23: 0.0,
-                m30: 0.0, m31: 0.0, m32: 0.5,   m33: 1.0,
-            }
-        },
-        CamOblique25D { viewWidth, viewHeight, depthScale, skewY } -> {
-            let sx = 2.0 * z / viewWidth;
-            let sy = 2.0 * z * skewY / viewHeight;
-            Mat4 {
-                m00: sx,  m01: 0.0, m02: 0.0,                  m03: 0.0,
-                m10: 0.0, m11: sy,  m12: 0.0,                  m13: 0.0,
-                m20: 0.0, m21: 2.0 * z * depthScale / viewHeight, m22: -0.02, m23: 0.0,
-                m30: 0.0, m31: 0.0, m32: 0.5,                  m33: 1.0,
-            }
-        },
-        CamPerspective3D { fovYRad, near, far } -> {
-            let f = z / tanSafe(fovYRad * 0.5);
-            let nf = 1.0 / (near - far);
-            Mat4 {
-                m00: f / a, m01: 0.0, m02: 0.0,             m03: 0.0,
-                m10: 0.0,   m11: f,   m12: 0.0,             m13: 0.0,
-                m20: 0.0,   m21: 0.0, m22: far * nf,        m23: -1.0,
-                m30: 0.0,   m31: 0.0, m32: far * near * nf, m33: 0.0,
-            }
-        },
-    }
+  let a = if (aspect > 0.05) aspect else 1.7777778;
+  let z = if (cam.zoom > 0.05) cam.zoom else 1.0;
+  match cam.mode {
+    CamOrtho2D { viewWidth, viewHeight } -> {
+      let sx = 2.0 * z / viewWidth;
+      let sy = 2.0 * z / viewHeight;
+      Mat4 {
+        m00: sx, m01: 0.0, m02: 0.0, m03: 0.0,
+        m10: 0.0, m11: sy, m12: 0.0, m13: 0.0,
+        m20: 0.0, m21: 0.0, m22: -0.01, m23: 0.0,
+        m30: 0.0, m31: 0.0, m32: 0.5, m33: 1.0,
+      }
+    },
+    CamOblique25D { viewWidth, viewHeight, depthScale, skewY } -> {
+      let sx = 2.0 * z / viewWidth;
+      let sy = 2.0 * z * skewY / viewHeight;
+      Mat4 {
+        m00: sx, m01: 0.0, m02: 0.0, m03: 0.0,
+        m10: 0.0, m11: sy, m12: 0.0, m13: 0.0,
+        m20: 0.0, m21: 2.0 * z * depthScale / viewHeight, m22: -0.02, m23: 0.0,
+        m30: 0.0, m31: 0.0, m32: 0.5, m33: 1.0,
+      }
+    },
+    CamPerspective3D { fovYRad, near, far } -> {
+      let f = z / tanSafe(fovYRad * 0.5);
+      let nf = 1.0 / (near - far);
+      Mat4 {
+        m00: f / a, m01: 0.0, m02: 0.0, m03: 0.0,
+        m10: 0.0, m11: f, m12: 0.0, m13: 0.0,
+        m20: 0.0, m21: 0.0, m22: far * nf, m23: -1.0,
+        m30: 0.0, m31: 0.0, m32: far * near * nf, m33: 0.0,
+      }
+    },
+  }
 }
 
 // ============================================================================
@@ -347,88 +347,88 @@ pub def cameraProjMatrix(cam: Camera, aspect: Float): Mat4 = {
 
 /// Lightweight bone slot for future procedural rig/animation binding.
 pub data BoneDef {
-    name: String,
-    parentIdx: Int,     // -1 for root
-    restLocal: Transform,
+  name: String,
+  parentIdx: Int, // -1 for root
+  restLocal: Transform,
 } : Eq
 
 /// Skeleton extension slot (metadata + rest pose hierarchy).
 pub data Skeleton {
-    name: String,
-    bones: List BoneDef,
+  name: String,
+  bones: List BoneDef,
 } : Eq
 
 /// Single keyframe sample targeting a bone index (or root offset).
 pub data AnimKeyframe {
-    timeSec: Float,
-    posOffset: Vec3,
-    scaleMul: Vec3,
+  timeSec: Float,
+  posOffset: Vec3,
+  scaleMul: Vec3,
 } : Eq
 
 /// Lightweight animation clip extension slot.
 pub data AnimationClip {
-    name: String,
-    durationSec: Float,
-    looping: Bool,
-    keyframes: List AnimKeyframe,
+  name: String,
+  durationSec: Float,
+  looping: Bool,
+  keyframes: List AnimKeyframe,
 } : Eq
 
 /// Sampled pose output from an `AnimationClip` slot.
 pub data AnimSample {
-    posOffset: Vec3,
-    scaleMul: Vec3,
-    normalizedTime: Float,
+  posOffset: Vec3,
+  scaleMul: Vec3,
+  normalizedTime: Float,
 } : Eq
 
 pub def emptySkeleton(name: String): Skeleton =
-    Skeleton { name: name, bones: Nil }
+  Skeleton { name: name, bones: Nil }
 
 pub def skeletonBoneCount(skel: Skeleton): Int =
-    len(skel.bones)
+  len(skel.bones)
 
 pub def staticClip(name: String): AnimationClip =
-    AnimationClip { name: name, durationSec: 1.0, looping: true, keyframes: Nil }
+  AnimationClip { name: name, durationSec: 1.0, looping: true, keyframes: Nil }
 
 /// Evaluate a lightweight `AnimationClip` slot at `timeSec` via piecewise-linear interpolation.
 pub def animSampleClip(clip: AnimationClip, timeSec: Float): AnimSample = {
-    let dur = if (clip.durationSec > 1.0e-5) clip.durationSec else 1.0;
-    let rawT = if (clip.looping) {
-        let m = timeSec - intToFloat(floatToInt(timeSec / dur)) * dur;
-        if (m < 0.0) m + dur else m
-    } else {
-        clampFloat(timeSec, 0.0, dur)
-    };
-    let normT = clampFloat(rawT / dur, 0.0, 1.0);
-    match clip.keyframes {
-        Nil -> AnimSample { posOffset: vec3Zero(), scaleMul: vec3One(), normalizedTime: normT },
-        Cons(only, Nil) -> AnimSample { posOffset: only.posOffset, scaleMul: only.scaleMul, normalizedTime: normT },
-        Cons(first, rest) -> {
-            let prev = cell first;
-            let cur = cell rest;
-            let found: Cell (Option AnimSample) = cell None;
-            while (true) {
-                match @cur {
-                    Nil -> break,
-                    Cons(nextKf, tail) -> {
-                        if (rawT <= nextKf.timeSec) {
-                            let span = nextKf.timeSec - (@prev).timeSec;
-                            let alpha = if (span > 1.0e-6) clampFloat((rawT - (@prev).timeSec) / span, 0.0, 1.0) else 0.0;
-                            found <- Some(AnimSample {
-                                posOffset: lerp3((@prev).posOffset, nextKf.posOffset, alpha),
-                                scaleMul: lerp3((@prev).scaleMul, nextKf.scaleMul, alpha),
-                                normalizedTime: normT,
-                            });
-                            break
-                        };
-                        prev <- nextKf;
-                        cur <- tail
-                    },
-                }
+  let dur = if (clip.durationSec > 1.0e-5) clip.durationSec else 1.0;
+  let rawT = if (clip.looping) {
+    let m = timeSec - intToFloat(floatToInt(timeSec / dur)) * dur;
+    if (m < 0.0) m + dur else m
+  } else {
+    clampFloat(timeSec, 0.0, dur)
+  };
+  let normT = clampFloat(rawT / dur, 0.0, 1.0);
+  match clip.keyframes {
+    Nil -> AnimSample { posOffset: vec3Zero(), scaleMul: vec3One(), normalizedTime: normT },
+    Cons(only, Nil) -> AnimSample { posOffset: only.posOffset, scaleMul: only.scaleMul, normalizedTime: normT },
+    Cons(first, rest) -> {
+      let prev = cell first;
+      let cur = cell rest;
+      let found: Cell (Option AnimSample) = cell None;
+      while (true) {
+        match @cur {
+          Nil -> break,
+          Cons(nextKf, tail) -> {
+            if (rawT <= nextKf.timeSec) {
+              let span = nextKf.timeSec - (@prev).timeSec;
+              let alpha = if (span > 1.0e-6) clampFloat((rawT - (@prev).timeSec) / span, 0.0, 1.0) else 0.0;
+              found <- Some(AnimSample {
+                posOffset: lerp3((@prev).posOffset, nextKf.posOffset, alpha),
+                scaleMul: lerp3((@prev).scaleMul, nextKf.scaleMul, alpha),
+                normalizedTime: normT,
+              });
+              break
             };
-            match @found {
-                Some(s) -> s,
-                None -> AnimSample { posOffset: (@prev).posOffset, scaleMul: (@prev).scaleMul, normalizedTime: normT },
-            }
-        },
-    }
+            prev <- nextKf;
+            cur <- tail
+          },
+        }
+      };
+      match @found {
+        Some(s) -> s,
+        None -> AnimSample { posOffset: (@prev).posOffset, scaleMul: (@prev).scaleMul, normalizedTime: normT },
+      }
+    },
+  }
 }
