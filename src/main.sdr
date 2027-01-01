@@ -140,54 +140,57 @@ def main(): Void = {
   let printLlms = cell false;
 
   let cur = cell args();
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(flag, rest) -> {
-        if (flag == "--scene") {
-          match rest { Cons(v, r2) -> { sceneMode <- v; cur <- r2 }, Nil -> break }
-        } else if (flag == "--seed") {
-          match rest {
-            Cons(v, r2) -> { match parseInt(v) { Ok(n) -> seed <- n, Err(_) -> () }; cur <- r2 },
-            Nil -> break,
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(flag, rest) -> {
+          if (flag == "--scene") {
+            match rest { Cons(v, r2) -> { sceneMode <- v; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--seed") {
+            match rest {
+              Cons(v, r2) -> { match parseInt(v) { Ok(n) -> seed <- n, Err(_) -> () }; cur <- r2 },
+              Nil -> exit loopDone,
+            }
+          } else if (flag == "--width") {
+            match rest {
+              Cons(v, r2) -> { match parseInt(v) { Ok(n) -> width <- n, Err(_) -> () }; cur <- r2 },
+              Nil -> exit loopDone,
+            }
+          } else if (flag == "--height") {
+            match rest {
+              Cons(v, r2) -> { match parseInt(v) { Ok(n) -> height <- n, Err(_) -> () }; cur <- r2 },
+              Nil -> exit loopDone,
+            }
+          } else if (flag == "--ticks") {
+            match rest {
+              Cons(v, r2) -> { match parseInt(v) { Ok(n) -> preTicks <- n, Err(_) -> () }; cur <- r2 },
+              Nil -> exit loopDone,
+            }
+          } else if (flag == "--http") {
+            match rest {
+              Cons(v, r2) -> { match parseInt(v) { Ok(n) -> httpPort <- n, Err(_) -> () }; cur <- r2 },
+              Nil -> exit loopDone,
+            }
+          } else if (flag == "--max-requests") {
+            match rest {
+              Cons(v, r2) -> { match parseInt(v) { Ok(n) -> maxReq <- n, Err(_) -> () }; cur <- r2 },
+              Nil -> exit loopDone,
+            }
+          } else if (flag == "--render") {
+            match rest { Cons(v, r2) -> { renderPath <- Some(v); cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--mcp") {
+            runMcp <- true;
+            cur <- rest
+          } else if (flag == "--llms") {
+            printLlms <- true;
+            cur <- rest
+          } else {
+            cur <- rest
           }
-        } else if (flag == "--width") {
-          match rest {
-            Cons(v, r2) -> { match parseInt(v) { Ok(n) -> width <- n, Err(_) -> () }; cur <- r2 },
-            Nil -> break,
-          }
-        } else if (flag == "--height") {
-          match rest {
-            Cons(v, r2) -> { match parseInt(v) { Ok(n) -> height <- n, Err(_) -> () }; cur <- r2 },
-            Nil -> break,
-          }
-        } else if (flag == "--ticks") {
-          match rest {
-            Cons(v, r2) -> { match parseInt(v) { Ok(n) -> preTicks <- n, Err(_) -> () }; cur <- r2 },
-            Nil -> break,
-          }
-        } else if (flag == "--http") {
-          match rest {
-            Cons(v, r2) -> { match parseInt(v) { Ok(n) -> httpPort <- n, Err(_) -> () }; cur <- r2 },
-            Nil -> break,
-          }
-        } else if (flag == "--max-requests") {
-          match rest {
-            Cons(v, r2) -> { match parseInt(v) { Ok(n) -> maxReq <- n, Err(_) -> () }; cur <- r2 },
-            Nil -> break,
-          }
-        } else if (flag == "--render") {
-          match rest { Cons(v, r2) -> { renderPath <- Some(v); cur <- r2 }, Nil -> break }
-        } else if (flag == "--mcp") {
-          runMcp <- true;
-          cur <- rest
-        } else if (flag == "--llms") {
-          printLlms <- true;
-          cur <- rest
-        } else {
-          cur <- rest
-        }
-      },
+        },
+      };
+      continue()
     }
   };
 
@@ -208,16 +211,19 @@ def main(): Void = {
       ("roguelike.game", "examples/roguelike/src/game.sdr"),
     ];
     let pc = cell paths;
-    while (true) {
-      match @pc {
-        Nil -> break,
-        Cons((modName, path), r) -> {
-          match readFile(path) {
-            Ok(s) -> srcPairs <- Cons((modName, s), @srcPairs),
-            Err(_) -> (),
-          };
-          pc <- r
-        },
+    boundary loopDone {
+      for () {
+        match @pc {
+          Nil -> exit loopDone,
+          Cons((modName, path), r) -> {
+            match readFile(path) {
+              Ok(s) -> srcPairs <- Cons((modName, s), @srcPairs),
+              Err(_) -> (),
+            };
+            pc <- r
+          },
+        };
+        continue()
       }
     };
     printLn(generateLlmsTxt("orrery", "Pure-Sidra 2D/2.5D/3D AI-Native deterministic game engine", @srcPairs))

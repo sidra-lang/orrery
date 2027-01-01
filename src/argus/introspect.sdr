@@ -162,21 +162,24 @@ pub def argusGetEntities(w: World): List EntityInfo = {
   let out: Vec EntityInfo = vecNew();
   let i = cell 0;
   let n = vecLen(ents);
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    vecPush(out, EntityInfo {
-      id: e.id,
-      tag: e.tag,
-      layer: e.layer,
-      transform: e.transform,
-      vel: e.vel,
-      hp: e.hp,
-      flags: e.flags,
-      solid: e.solid,
-      active: e.active,
-      colliderKind: colliderKindName(e.localCollider),
-    });
-    i <- @i + 1
+  for () {
+    if (@i < n) {
+      let e = vecAt(ents, @i);
+      vecPush(out, EntityInfo {
+        id: e.id,
+        tag: e.tag,
+        layer: e.layer,
+        transform: e.transform,
+        vel: e.vel,
+        hp: e.hp,
+        flags: e.flags,
+        solid: e.solid,
+        active: e.active,
+        colliderKind: colliderKindName(e.localCollider),
+      });
+      i <- @i + 1;
+      continue()
+    }
   };
   vecToList(out)
 }
@@ -195,59 +198,64 @@ pub def argusGetFeelReport(w: World): FeelReport = {
   let wb = worldBounds(w);
 
   let i = cell 0;
-  while (@i < n) {
-    let ea = vecAt(ents, @i);
-    if (ea.active) {
-      if (wb.enabled && !aabb3ContainsPoint(wb.box, ea.transform.pos)) {
-        vecPush(oobs, OobAnomaly { entityId: ea.id, tag: ea.tag, pos: ea.transform.pos })
-      };
-      if (ea.solid) {
-        match entityWorldCollider(ea) {
-          Some(ca) -> {
-            let j = cell (@i + 1);
-            while (@j < n) {
-              let eb = vecAt(ents, @j);
-              if (eb.active && eb.solid) {
-                match entityWorldCollider(eb) {
-                  Some(cb) -> match overlapColliders(ca, cb) {
-                    Some(hit) if (hit.depth > 1.0e-5) ->
-                      vecPush(clips, ClipAnomaly {
-                        entityA: ea.id,
-                        entityB: eb.id,
-                        tagA: ea.tag,
-                        tagB: eb.tag,
-                        depth: hit.depth,
-                        point: hit.point,
-                      }),
-                    _ -> (),
-                  },
-                  None -> (),
+  for () {
+    if (@i < n) {
+      let ea = vecAt(ents, @i);
+      if (ea.active) {
+        if (wb.enabled && !aabb3ContainsPoint(wb.box, ea.transform.pos)) {
+          vecPush(oobs, OobAnomaly { entityId: ea.id, tag: ea.tag, pos: ea.transform.pos })
+        };
+        if (ea.solid) {
+          match entityWorldCollider(ea) {
+            Some(ca) -> {
+              for (j = (@i + 1)) {
+                if (j < n) {
+                  let eb = vecAt(ents, j);
+                  if (eb.active && eb.solid) {
+                    match entityWorldCollider(eb) {
+                      Some(cb) -> match overlapColliders(ca, cb) {
+                        Some(hit) if (hit.depth > 1.0e-5) ->
+                          vecPush(clips, ClipAnomaly {
+                            entityA: ea.id,
+                            entityB: eb.id,
+                            tagA: ea.tag,
+                            tagB: eb.tag,
+                            depth: hit.depth,
+                            point: hit.point,
+                          }),
+                        _ -> (),
+                      },
+                      None -> (),
+                    }
+                  };
+                  continue(j + 1)
                 }
-              };
-              j <- @j + 1
-            }
-          },
-          None -> (),
+              }
+            },
+            None -> (),
+          }
         }
-      }
-    };
-    i <- @i + 1
+      };
+      i <- @i + 1;
+      continue()
+    }
   };
 
   let trace = worldInputTrace(w);
   let tn = vecLen(trace);
   let unrouted = cell 0;
   let uiAte = cell 0;
-  let k = cell 0;
-  while (@k < tn) {
-    let tr = vecAt(trace, @k);
-    match tr.consumer {
-      ConsumerNone -> unrouted <- @unrouted + 1,
-      ConsumerModal(_) -> uiAte <- @uiAte + 1,
-      ConsumerMenu(_) -> uiAte <- @uiAte + 1,
-      _ -> (),
-    };
-    k <- @k + 1
+  for (k = 0) {
+    if (k < tn) {
+      let tr = vecAt(trace, k);
+      match tr.consumer {
+        ConsumerNone -> unrouted <- @unrouted + 1,
+        ConsumerModal(_) -> uiAte <- @uiAte + 1,
+        ConsumerMenu(_) -> uiAte <- @uiAte + 1,
+        _ -> (),
+      };
+      continue(k + 1)
+    }
   };
 
   let nf = worldNonfiniteScrubbed(w);
@@ -268,27 +276,33 @@ def findActionsForTick(inputs: List InputFrame, targetTick: Int, stepIdx: Int): 
   let cur = cell inputs;
   let acc: Cell (List InputAction) = cell Nil;
   let idx = cell 0;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(f, rest) -> {
-        cur <- rest;
-        let matches = if (f.tick >= 0) f.tick == targetTick else @idx == stepIdx;
-        if (matches) {
-          // Append actions preserving order.
-          let ac = cell f.actions;
-          while (true) {
-            match @ac {
-              Nil -> break,
-              Cons(a, ar) -> {
-                acc <- Cons(a, @acc);
-                ac <- ar
-              },
+  boundary loopExit {
+    for () {
+      match @cur {
+        Nil -> exit loopExit,
+        Cons(f, rest) -> {
+          cur <- rest;
+          let matches = if (f.tick >= 0) f.tick == targetTick else @idx == stepIdx;
+          if (matches) {
+            // Append actions preserving order.
+            let ac = cell f.actions;
+            boundary loopDone {
+              for () {
+                match @ac {
+                  Nil -> exit loopDone,
+                  Cons(a, ar) -> {
+                    acc <- Cons(a, @acc);
+                    ac <- ar
+                  },
+                };
+                continue()
+              }
             }
-          }
-        };
-        idx <- @idx + 1
-      },
+          };
+          idx <- @idx + 1
+        },
+      };
+      continue()
     }
   };
   listRev(@acc)
@@ -300,20 +314,22 @@ pub def argusStep(w: World, n: Int, inputs: List InputFrame): StepReport = {
   let startTick = worldTick(w);
   let traceBefore = vecLen(worldInputTrace(w));
   let count = if (n < 0) 0 else n;
-  let s = cell 0;
-  while (@s < count) {
-    let t = worldTick(w);
-    let acts = findActionsForTick(inputs, t, @s);
-    let _ = worldStepTick(w, InputFrame { tick: t, actions: acts });
-    s <- @s + 1
+  for (s = 0) {
+    if (s < count) {
+      let t = worldTick(w);
+      let acts = findActionsForTick(inputs, t, s);
+      let _ = worldStepTick(w, InputFrame { tick: t, actions: acts });
+      continue(s + 1)
+    }
   };
   let trace = worldInputTrace(w);
   let traceAfter = vecLen(trace);
   let delta: Vec InputTraceEntry = vecNew();
-  let i = cell traceBefore;
-  while (@i < traceAfter) {
-    vecPush(delta, vecAt(trace, @i));
-    i <- @i + 1
+  for (i = traceBefore) {
+    if (i < traceAfter) {
+      vecPush(delta, vecAt(trace, i));
+      continue(i + 1)
+    }
   };
   StepReport {
     startTick: startTick,
@@ -337,34 +353,35 @@ pub def argusDiffReplays(expected: ReplayLog, actual: ReplayLog): Option ReplayD
 def pushJsonEscapedStr(buf: Bytes, s: String): Void = {
   bytesPushByte(buf, 34); // '"'
   let n = strLen(s);
-  let i = cell 0;
-  while (@i < n) {
-    let b = strByteAt(s, @i);
-    if (b == 34) {
-      bytesPushStr(buf, "\\\"")
-    } else if (b == 92) {
-      bytesPushStr(buf, "\\\\")
-    } else if (b == 8) {
-      bytesPushStr(buf, "\\b")
-    } else if (b == 12) {
-      bytesPushStr(buf, "\\f")
-    } else if (b == 10) {
-      bytesPushStr(buf, "\\n")
-    } else if (b == 13) {
-      bytesPushStr(buf, "\\r")
-    } else if (b == 9) {
-      bytesPushStr(buf, "\\t")
-    } else if (b >= 0 && b < 32) {
-      let hi = (b >>> 4) & 15;
-      let lo = b & 15;
-      let hexChar = (d: Int) -> if (d < 10) 48 + d else 87 + d;
-      bytesPushStr(buf, "\\u00");
-      bytesPushByte(buf, hexChar(hi));
-      bytesPushByte(buf, hexChar(lo))
-    } else {
-      bytesPushByte(buf, b)
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let b = strByteAt(s, i);
+      if (b == 34) {
+        bytesPushStr(buf, "\\\"")
+      } else if (b == 92) {
+        bytesPushStr(buf, "\\\\")
+      } else if (b == 8) {
+        bytesPushStr(buf, "\\b")
+      } else if (b == 12) {
+        bytesPushStr(buf, "\\f")
+      } else if (b == 10) {
+        bytesPushStr(buf, "\\n")
+      } else if (b == 13) {
+        bytesPushStr(buf, "\\r")
+      } else if (b == 9) {
+        bytesPushStr(buf, "\\t")
+      } else if (b >= 0 && b < 32) {
+        let hi = (b >>> 4) & 15;
+        let lo = b & 15;
+        let hexChar = (d: Int) -> if (d < 10) 48 + d else 87 + d;
+        bytesPushStr(buf, "\\u00");
+        bytesPushByte(buf, hexChar(hi));
+        bytesPushByte(buf, hexChar(lo))
+      } else {
+        bytesPushByte(buf, b)
+      };
+      continue(i + 1)
+    }
   };
   bytesPushByte(buf, 34)
 }
@@ -383,15 +400,18 @@ def writeValueJson(buf: Bytes, v: Value): Void = match v {
     bytesPushByte(buf, 91); // '['
     let cur = cell xs;
     let first = cell true;
-    while (true) {
-      match @cur {
-        Nil -> break,
-        Cons(el, rest) -> {
-          if (!(@first)) bytesPushByte(buf, 44);
-          first <- false;
-          writeValueJson(buf, el);
-          cur <- rest
-        },
+    boundary loopDone {
+      for () {
+        match @cur {
+          Nil -> exit loopDone,
+          Cons(el, rest) -> {
+            if (!(@first)) bytesPushByte(buf, 44);
+            first <- false;
+            writeValueJson(buf, el);
+            cur <- rest
+          },
+        };
+        continue()
       }
     };
     bytesPushByte(buf, 93) // ']'
@@ -400,17 +420,20 @@ def writeValueJson(buf: Bytes, v: Value): Void = match v {
     bytesPushByte(buf, 123); // '{'
     let cur = cell fields;
     let first = cell true;
-    while (true) {
-      match @cur {
-        Nil -> break,
-        Cons((k, val), rest) -> {
-          if (!(@first)) bytesPushByte(buf, 44);
-          first <- false;
-          pushJsonEscapedStr(buf, k);
-          bytesPushByte(buf, 58); // ':'
-          writeValueJson(buf, val);
-          cur <- rest
-        },
+    boundary loopDone {
+      for () {
+        match @cur {
+          Nil -> exit loopDone,
+          Cons((k, val), rest) -> {
+            if (!(@first)) bytesPushByte(buf, 44);
+            first <- false;
+            pushJsonEscapedStr(buf, k);
+            bytesPushByte(buf, 58); // ':'
+            writeValueJson(buf, val);
+            cur <- rest
+          },
+        };
+        continue()
       }
     };
     bytesPushByte(buf, 125) // '}'
@@ -426,12 +449,17 @@ pub def valueToJson(v: Value): String = {
 
 def skipJsonWs(raw: String, pos: Cell Int): Void = {
   let n = strLen(raw);
-  while (@pos < n) {
-    let b = strByteAt(raw, @pos);
-    if (b == 32 || b == 9 || b == 10 || b == 13) {
-      pos <- @pos + 1
-    } else {
-      break
+  boundary loopDone {
+    for () {
+      if (@pos < n) {
+        let b = strByteAt(raw, @pos);
+        if (b == 32 || b == 9 || b == 10 || b == 13) {
+          pos <- @pos + 1
+        } else {
+          exit loopDone
+        };
+        continue()
+      }
     }
   }
 }
@@ -451,58 +479,63 @@ def parseJsonString(raw: String, pos: Cell Int): Result String String = {
     let out = bytesNew();
     let errMsg: Cell (Option String) = cell None;
     let closed = cell false;
-    while (@pos < n) {
-      let b = strByteAt(raw, @pos);
-      pos <- @pos + 1;
-      if (b == 34) {
-        closed <- true;
-        break
-      } else if (b == 92) {
-        if (@pos >= n) {
-          errMsg <- Some("unterminated escape");
-          break
-        };
-        let esc = strByteAt(raw, @pos);
-        pos <- @pos + 1;
-        if (esc == 34) bytesPushByte(out, 34)
-        else if (esc == 92) bytesPushByte(out, 92)
-        else if (esc == 47) bytesPushByte(out, 47)
-        else if (esc == 98) bytesPushByte(out, 8)
-        else if (esc == 102) bytesPushByte(out, 12)
-        else if (esc == 110) bytesPushByte(out, 10)
-        else if (esc == 114) bytesPushByte(out, 13)
-        else if (esc == 116) bytesPushByte(out, 9)
-        else if (esc == 117) {
-          if (@pos + 4 > n) {
-            errMsg <- Some("truncated \\u escape");
-            break
-          };
-          let d0 = hexDigitVal(strByteAt(raw, @pos));
-          let d1 = hexDigitVal(strByteAt(raw, @pos + 1));
-          let d2 = hexDigitVal(strByteAt(raw, @pos + 2));
-          let d3 = hexDigitVal(strByteAt(raw, @pos + 3));
-          if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) {
-            errMsg <- Some("invalid \\u hex escape");
-            break
-          };
-          pos <- @pos + 4;
-          let cp = (d0 << 12) | (d1 << 8) | (d2 << 4) | d3;
-          if (cp < 128) {
-            bytesPushByte(out, cp)
-          } else if (cp < 2048) {
-            bytesPushByte(out, 192 | (cp >>> 6));
-            bytesPushByte(out, 128 | (cp & 63))
+    boundary loopDone {
+      for () {
+        if (@pos < n) {
+          let b = strByteAt(raw, @pos);
+          pos <- @pos + 1;
+          if (b == 34) {
+            closed <- true;
+            exit loopDone
+          } else if (b == 92) {
+            if (@pos >= n) {
+              errMsg <- Some("unterminated escape");
+              exit loopDone
+            };
+            let esc = strByteAt(raw, @pos);
+            pos <- @pos + 1;
+            if (esc == 34) bytesPushByte(out, 34)
+            else if (esc == 92) bytesPushByte(out, 92)
+            else if (esc == 47) bytesPushByte(out, 47)
+            else if (esc == 98) bytesPushByte(out, 8)
+            else if (esc == 102) bytesPushByte(out, 12)
+            else if (esc == 110) bytesPushByte(out, 10)
+            else if (esc == 114) bytesPushByte(out, 13)
+            else if (esc == 116) bytesPushByte(out, 9)
+            else if (esc == 117) {
+              if (@pos + 4 > n) {
+                errMsg <- Some("truncated \\u escape");
+                exit loopDone
+              };
+              let d0 = hexDigitVal(strByteAt(raw, @pos));
+              let d1 = hexDigitVal(strByteAt(raw, @pos + 1));
+              let d2 = hexDigitVal(strByteAt(raw, @pos + 2));
+              let d3 = hexDigitVal(strByteAt(raw, @pos + 3));
+              if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) {
+                errMsg <- Some("invalid \\u hex escape");
+                exit loopDone
+              };
+              pos <- @pos + 4;
+              let cp = (d0 << 12) | (d1 << 8) | (d2 << 4) | d3;
+              if (cp < 128) {
+                bytesPushByte(out, cp)
+              } else if (cp < 2048) {
+                bytesPushByte(out, 192 | (cp >>> 6));
+                bytesPushByte(out, 128 | (cp & 63))
+              } else {
+                bytesPushByte(out, 224 | (cp >>> 12));
+                bytesPushByte(out, 128 | ((cp >>> 6) & 63));
+                bytesPushByte(out, 128 | (cp & 63))
+              }
+            } else {
+              errMsg <- Some("invalid escape character");
+              exit loopDone
+            }
           } else {
-            bytesPushByte(out, 224 | (cp >>> 12));
-            bytesPushByte(out, 128 | ((cp >>> 6) & 63));
-            bytesPushByte(out, 128 | (cp & 63))
-          }
-        } else {
-          errMsg <- Some("invalid escape character");
-          break
+            bytesPushByte(out, b)
+          };
+          continue()
         }
-      } else {
-        bytesPushByte(out, b)
       }
     };
     match @errMsg {
@@ -517,15 +550,20 @@ def parseJsonNumber(raw: String, pos: Cell Int): Result Value String = {
   let n = strLen(raw);
   let isFloat = cell false;
   if (@pos < n && strByteAt(raw, @pos) == 45) pos <- @pos + 1;
-  while (@pos < n) {
-    let b = strByteAt(raw, @pos);
-    if (b >= 48 && b <= 57) {
-      pos <- @pos + 1
-    } else if (b == 46 || b == 101 || b == 69 || b == 43 || b == 45) {
-      isFloat <- true;
-      pos <- @pos + 1
-    } else {
-      break
+  boundary loopDone {
+    for () {
+      if (@pos < n) {
+        let b = strByteAt(raw, @pos);
+        if (b >= 48 && b <= 57) {
+          pos <- @pos + 1
+        } else if (b == 46 || b == 101 || b == 69 || b == 43 || b == 45) {
+          isFloat <- true;
+          pos <- @pos + 1
+        } else {
+          exit loopDone
+        };
+        continue()
+      }
     }
   };
   let slice = strSlice(raw, start, @pos);
@@ -566,34 +604,37 @@ def parseJsonValueRec(raw: String, pos: Cell Int, depth: Int): Result Value Stri
           Ok(VObj(Nil))
         } else {
           let err: Cell (Option String) = cell None;
-          while (true) {
-            skipJsonWs(raw, pos);
-            match parseJsonString(raw, pos) {
-              Err(e) -> { err <- Some(e); break },
-              Ok(k) -> {
-                skipJsonWs(raw, pos);
-                if (@pos >= n || strByteAt(raw, @pos) != 58) {
-                  err <- Some("expected ':' in object");
-                  break
-                };
-                pos <- @pos + 1;
-                match parseJsonValueRec(raw, pos, depth + 1) {
-                  Err(e) -> { err <- Some(e); break },
-                  Ok(v) -> {
-                    fields <- Cons((k, v), @fields);
-                    skipJsonWs(raw, pos);
-                    if (@pos < n && strByteAt(raw, @pos) == 44) {
-                      pos <- @pos + 1
-                    } else if (@pos < n && strByteAt(raw, @pos) == 125) {
-                      pos <- @pos + 1;
-                      break
-                    } else {
-                      err <- Some("expected ',' or '}' in object");
-                      break
-                    }
-                  },
-                }
-              },
+          boundary loopDone {
+            for () {
+              skipJsonWs(raw, pos);
+              match parseJsonString(raw, pos) {
+                Err(e) -> { err <- Some(e); exit loopDone },
+                Ok(k) -> {
+                  skipJsonWs(raw, pos);
+                  if (@pos >= n || strByteAt(raw, @pos) != 58) {
+                    err <- Some("expected ':' in object");
+                    exit loopDone
+                  };
+                  pos <- @pos + 1;
+                  match parseJsonValueRec(raw, pos, depth + 1) {
+                    Err(e) -> { err <- Some(e); exit loopDone },
+                    Ok(v) -> {
+                      fields <- Cons((k, v), @fields);
+                      skipJsonWs(raw, pos);
+                      if (@pos < n && strByteAt(raw, @pos) == 44) {
+                        pos <- @pos + 1
+                      } else if (@pos < n && strByteAt(raw, @pos) == 125) {
+                        pos <- @pos + 1;
+                        exit loopDone
+                      } else {
+                        err <- Some("expected ',' or '}' in object");
+                        exit loopDone
+                      }
+                    },
+                  }
+                },
+              };
+              continue()
             }
           };
           match @err {
@@ -610,22 +651,25 @@ def parseJsonValueRec(raw: String, pos: Cell Int, depth: Int): Result Value Stri
           Ok(VArr(Nil))
         } else {
           let err: Cell (Option String) = cell None;
-          while (true) {
-            match parseJsonValueRec(raw, pos, depth + 1) {
-              Err(e) -> { err <- Some(e); break },
-              Ok(v) -> {
-                elems <- Cons(v, @elems);
-                skipJsonWs(raw, pos);
-                if (@pos < n && strByteAt(raw, @pos) == 44) {
-                  pos <- @pos + 1
-                } else if (@pos < n && strByteAt(raw, @pos) == 93) {
-                  pos <- @pos + 1;
-                  break
-                } else {
-                  err <- Some("expected ',' or ']' in array");
-                  break
-                }
-              },
+          boundary loopDone {
+            for () {
+              match parseJsonValueRec(raw, pos, depth + 1) {
+                Err(e) -> { err <- Some(e); exit loopDone },
+                Ok(v) -> {
+                  elems <- Cons(v, @elems);
+                  skipJsonWs(raw, pos);
+                  if (@pos < n && strByteAt(raw, @pos) == 44) {
+                    pos <- @pos + 1
+                  } else if (@pos < n && strByteAt(raw, @pos) == 93) {
+                    pos <- @pos + 1;
+                    exit loopDone
+                  } else {
+                    err <- Some("expected ',' or ']' in array");
+                    exit loopDone
+                  }
+                },
+              };
+              continue()
             }
           };
           match @err {
@@ -791,13 +835,16 @@ def objField(v: Value, key: String): Option Value = match v {
   VObj(fields) -> {
     let cur = cell fields;
     let out: Cell (Option Value) = cell None;
-    while (true) {
-      match @cur {
-        Nil -> break,
-        Cons((k, val), rest) -> {
-          if (k == key) { out <- Some(val); break };
-          cur <- rest
-        },
+    boundary loopDone {
+      for () {
+        match @cur {
+          Nil -> exit loopDone,
+          Cons((k, val), rest) -> {
+            if (k == key) { out <- Some(val); exit loopDone };
+            cur <- rest
+          },
+        };
+        continue()
       }
     };
     @out
@@ -919,13 +966,16 @@ pub def argusMcpTools(): List McpTool = [
 pub def argusMcpToolsetTools(toolset: String): List McpTool = {
   let cur = cell argusMcpTools();
   let out: Cell (List McpTool) = cell Nil;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(t, rest) -> {
-        if (t.toolset == toolset) out <- Cons(t, @out);
-        cur <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(t, rest) -> {
+          if (t.toolset == toolset) out <- Cons(t, @out);
+          cur <- rest
+        },
+      };
+      continue()
     }
   };
   listRev(@out)
@@ -937,13 +987,16 @@ def mcpToolToSchemaValue(t: McpTool): Value = {
   );
   let reqs: Cell (List Value) = cell Nil;
   let cur = cell t.params;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(p, rest) -> {
-        if (p.required) reqs <- Cons(VStr(p.name), @reqs);
-        cur <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(p, rest) -> {
+          if (p.required) reqs <- Cons(VStr(p.name), @reqs);
+          cur <- rest
+        },
+      };
+      continue()
     }
   };
   VObj([
@@ -1035,15 +1088,18 @@ pub def argusDispatchMcpToolWithHooks(
 
 def stripDeclBody(line: String): String = {
   let n = strLen(line);
-  let i = cell 0;
   let cut = cell n;
-  while (@i < n) {
-    let b = strByteAt(line, @i);
-    if (b == 61 || b == 123) { // '=' or '{'
-      cut <- @i;
-      break
-    };
-    i <- @i + 1
+  boundary loopDone {
+    for (i = 0) {
+      if (i < n) {
+        let b = strByteAt(line, i);
+        if (b == 61 || b == 123) { // '=' or '{'
+          cut <- i;
+          exit loopDone
+        };
+        continue(i + 1)
+      }
+    }
   };
   strTrim(strSlice(line, 0, @cut))
 }
@@ -1060,29 +1116,32 @@ def appendModuleLlmsSection(buf: Bytes, modName: String, source: String): Void =
   let lines = strSplitChar(source, '\n');
   let pendingDoc: Cell (Option String) = cell None;
   let cur = cell lines;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(rawLine, rest) -> {
-        cur <- rest;
-        let line = strTrim(rawLine);
-        if (strStartsWith(line, "///")) {
-          let docText = strTrim(strSlice(line, 3, strLen(line)));
-          match @pendingDoc {
-            None -> pendingDoc <- Some(docText),
-            Some(prev) -> pendingDoc <- Some(prev + " " + docText),
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(rawLine, rest) -> {
+          cur <- rest;
+          let line = strTrim(rawLine);
+          if (strStartsWith(line, "///")) {
+            let docText = strTrim(strSlice(line, 3, strLen(line)));
+            match @pendingDoc {
+              None -> pendingDoc <- Some(docText),
+              Some(prev) -> pendingDoc <- Some(prev + " " + docText),
+            }
+          } else if (isPubDeclLine(line)) {
+            let sig = stripDeclBody(line);
+            match @pendingDoc {
+              Some(doc) -> bytesPushLine(buf, "- `" + sig + "` — " + doc),
+              None -> bytesPushLine(buf, "- `" + sig + "`"),
+            };
+            pendingDoc <- None
+          } else if (strLen(line) == 0 || !strStartsWith(line, "requires") && !strStartsWith(line, "ensures")) {
+            pendingDoc <- None
           }
-        } else if (isPubDeclLine(line)) {
-          let sig = stripDeclBody(line);
-          match @pendingDoc {
-            Some(doc) -> bytesPushLine(buf, "- `" + sig + "` — " + doc),
-            None -> bytesPushLine(buf, "- `" + sig + "`"),
-          };
-          pendingDoc <- None
-        } else if (strLen(line) == 0 || !strStartsWith(line, "requires") && !strStartsWith(line, "ensures")) {
-          pendingDoc <- None
-        }
-      },
+        },
+      };
+      continue()
     }
   };
   bytesPushLine(buf, "")
@@ -1101,24 +1160,30 @@ pub def generateLlmsTxt(
   bytesPushLine(buf, "");
   bytesPushLine(buf, "## Argus MCP Toolsets (schema ~" + intToStr(argusMcpTokenEstimate()) + " tokens)");
   let tools = cell argusMcpTools();
-  while (true) {
-    match @tools {
-      Nil -> break,
-      Cons(t, rest) -> {
-        bytesPushLine(buf, "- `" + t.name + "` [" + t.toolset + "]: " + t.desc);
-        tools <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @tools {
+        Nil -> exit loopDone,
+        Cons(t, rest) -> {
+          bytesPushLine(buf, "- `" + t.name + "` [" + t.toolset + "]: " + t.desc);
+          tools <- rest
+        },
+      };
+      continue()
     }
   };
   bytesPushLine(buf, "");
   let mods = cell sourceModules;
-  while (true) {
-    match @mods {
-      Nil -> break,
-      Cons((modName, src), rest) -> {
-        appendModuleLlmsSection(buf, modName, src);
-        mods <- rest
-      },
+  boundary loopExit {
+    for () {
+      match @mods {
+        Nil -> exit loopExit,
+        Cons((modName, src), rest) -> {
+          appendModuleLlmsSection(buf, modName, src);
+          mods <- rest
+        },
+      };
+      continue()
     }
   };
   bytesToString(buf)

@@ -186,24 +186,21 @@ pub verified def firstDivergentIdx(a: Vec Int, b: Vec Int): Option Int
   let la = vecLen(a);
   let lb = vecLen(b);
   let lim = if (la <= lb) la else lb;
-  let i = cell 0;
-  let found = cell -1;
-  while (@i < lim && @found < 0)
-    invariant @i >= 0 && @i <= lim
-    invariant @found == -1 || (@found >= 0 && @found < lim && vecAt(a, @found) != vecAt(b, @found))
-    decreases lim - @i
+  for (i = 0)
+    invariant i >= 0 && i <= lim
+    decreases lim - i
   {
-    if (vecAt(a, @i) != vecAt(b, @i)) {
-      found <- @i
-    };
-    i <- @i + 1
-  };
-  if (@found >= 0) {
-    Some(@found)
-  } else if (la != lb) {
-    Some(lim)
-  } else {
-    None
+    if (i < lim) {
+      if (vecAt(a, i) != vecAt(b, i)) {
+        Some(i)
+      } else {
+        continue(i + 1)
+      }
+    } else if (la != lb) {
+      Some(lim)
+    } else {
+      None
+    }
   }
 }
 
@@ -585,16 +582,17 @@ pub def worldSetPos(w: World, id: EntityId, pos: Vec3): Bool =
 pub def worldEntitiesSorted(w: World): Vec Entity = {
   let out: Vec Entity = vecNew();
   let n = vecLen(w.slots);
-  let i = cell 0;
-  while (@i < n) {
-    let c = vecAt(w.slots, @i);
-    if (c.meta.alive) {
-      match c.entity {
-        Some(e) -> vecPush(out, e),
-        None -> (),
-      }
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let c = vecAt(w.slots, i);
+      if (c.meta.alive) {
+        match c.entity {
+          Some(e) -> vecPush(out, e),
+          None -> (),
+        }
+      };
+      continue(i + 1)
+    }
   };
   out
 }
@@ -624,13 +622,16 @@ pub def worldBuildGrid2(w: World, cellSize: Float): Grid2 = {
   let ents = worldEntitiesSorted(w);
   let i = cell 0;
   let n = vecLen(ents);
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    match entityWorldCollider(e) {
-      Some(col) -> grid2Insert(g, e.id.slot, colliderBounds2(col)),
-      None -> (),
-    };
-    i <- @i + 1
+  for () {
+    if (@i < n) {
+      let e = vecAt(ents, @i);
+      match entityWorldCollider(e) {
+        Some(col) -> grid2Insert(g, e.id.slot, colliderBounds2(col)),
+        None -> (),
+      };
+      i <- @i + 1;
+      continue()
+    }
   };
   g
 }
@@ -640,13 +641,16 @@ pub def worldBuildBvh3(w: World): Bvh3 = {
   let ents = worldEntitiesSorted(w);
   let i = cell 0;
   let n = vecLen(ents);
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    match entityWorldBounds3(e) {
-      Some(b3) -> vecPush(items, Bvh3Item { id: e.id.slot, bounds: b3 }),
-      None -> (),
-    };
-    i <- @i + 1
+  for () {
+    if (@i < n) {
+      let e = vecAt(ents, @i);
+      match entityWorldBounds3(e) {
+        Some(b3) -> vecPush(items, Bvh3Item { id: e.id.slot, bounds: b3 }),
+        None -> (),
+      };
+      i <- @i + 1;
+      continue()
+    }
   };
   bvh3Build(items)
 }
@@ -744,78 +748,81 @@ def applyActionToGameplay(w: World, pid: EntityId, act: InputAction): Void = {
 def applyInputFrame(w: World, frame: InputFrame): Void = {
   let curTick = @(w.tick);
   let cur = cell frame.actions;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(act, rest) -> {
-        cur <- rest;
-        let hasModal = match @(w.modalName) { Some(_) -> true, None -> false };
-        let hasMenu = match @(w.menuName) { Some(_) -> true, None -> false };
-        let hasPlayer = match @(w.playerId) {
-          Some(pid) -> worldIsAlive(w, pid),
-          None -> false,
-        };
-        let route = routeInputKernel(hasModal, hasMenu, hasPlayer, act.isSystem);
-        if (route == ROUTE_SYSTEM) {
-          if (act.key == "close_modal" && act.pressed) {
-            worldCloseModal(w)
-          } else if (act.key == "close_menu" && act.pressed) {
-            worldCloseMenu(w)
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(act, rest) -> {
+          cur <- rest;
+          let hasModal = match @(w.modalName) { Some(_) -> true, None -> false };
+          let hasMenu = match @(w.menuName) { Some(_) -> true, None -> false };
+          let hasPlayer = match @(w.playerId) {
+            Some(pid) -> worldIsAlive(w, pid),
+            None -> false,
           };
-          vecPush(w.inputTrace, InputTraceEntry {
-            tick: curTick,
-            actionKey: act.key,
-            pressed: act.pressed,
-            consumer: ConsumerSystem("system"),
-            consumed: true,
-            reason: "system_action",
-          })
-        } else if (route == ROUTE_MODAL) {
-          let mName = match @(w.modalName) { Some(n) -> n, None -> "modal" };
-          vecPush(w.inputTrace, InputTraceEntry {
-            tick: curTick,
-            actionKey: act.key,
-            pressed: act.pressed,
-            consumer: ConsumerModal(mName),
-            consumed: true,
-            reason: "intercepted_by_modal:" + mName,
-          })
-        } else if (route == ROUTE_MENU) {
-          let mName = match @(w.menuName) { Some(n) -> n, None -> "menu" };
-          vecPush(w.inputTrace, InputTraceEntry {
-            tick: curTick,
-            actionKey: act.key,
-            pressed: act.pressed,
-            consumer: ConsumerMenu(mName),
-            consumed: true,
-            reason: "intercepted_by_menu:" + mName,
-          })
-        } else if (route == ROUTE_GAMEPLAY) {
-          match @(w.playerId) {
-            Some(pid) -> {
-              applyActionToGameplay(w, pid, act);
-              vecPush(w.inputTrace, InputTraceEntry {
-                tick: curTick,
-                actionKey: act.key,
-                pressed: act.pressed,
-                consumer: ConsumerGameplay(pid),
-                consumed: true,
-                reason: "gameplay_player",
-              })
-            },
-            None -> (),
+          let route = routeInputKernel(hasModal, hasMenu, hasPlayer, act.isSystem);
+          if (route == ROUTE_SYSTEM) {
+            if (act.key == "close_modal" && act.pressed) {
+              worldCloseModal(w)
+            } else if (act.key == "close_menu" && act.pressed) {
+              worldCloseMenu(w)
+            };
+            vecPush(w.inputTrace, InputTraceEntry {
+              tick: curTick,
+              actionKey: act.key,
+              pressed: act.pressed,
+              consumer: ConsumerSystem("system"),
+              consumed: true,
+              reason: "system_action",
+            })
+          } else if (route == ROUTE_MODAL) {
+            let mName = match @(w.modalName) { Some(n) -> n, None -> "modal" };
+            vecPush(w.inputTrace, InputTraceEntry {
+              tick: curTick,
+              actionKey: act.key,
+              pressed: act.pressed,
+              consumer: ConsumerModal(mName),
+              consumed: true,
+              reason: "intercepted_by_modal:" + mName,
+            })
+          } else if (route == ROUTE_MENU) {
+            let mName = match @(w.menuName) { Some(n) -> n, None -> "menu" };
+            vecPush(w.inputTrace, InputTraceEntry {
+              tick: curTick,
+              actionKey: act.key,
+              pressed: act.pressed,
+              consumer: ConsumerMenu(mName),
+              consumed: true,
+              reason: "intercepted_by_menu:" + mName,
+            })
+          } else if (route == ROUTE_GAMEPLAY) {
+            match @(w.playerId) {
+              Some(pid) -> {
+                applyActionToGameplay(w, pid, act);
+                vecPush(w.inputTrace, InputTraceEntry {
+                  tick: curTick,
+                  actionKey: act.key,
+                  pressed: act.pressed,
+                  consumer: ConsumerGameplay(pid),
+                  consumed: true,
+                  reason: "gameplay_player",
+                })
+              },
+              None -> (),
+            }
+          } else {
+            vecPush(w.inputTrace, InputTraceEntry {
+              tick: curTick,
+              actionKey: act.key,
+              pressed: act.pressed,
+              consumer: ConsumerNone,
+              consumed: false,
+              reason: "unrouted_no_consumer",
+            })
           }
-        } else {
-          vecPush(w.inputTrace, InputTraceEntry {
-            tick: curTick,
-            actionKey: act.key,
-            pressed: act.pressed,
-            consumer: ConsumerNone,
-            consumed: false,
-            reason: "unrouted_no_consumer",
-          })
-        }
-      },
+        },
+      };
+      continue()
     }
   }
 }
@@ -889,10 +896,11 @@ def hashCollider(h: Sha256, col: Option Collider): Void = match col {
 def digestTag64FromHex(hex: String): Int = {
   let acc = cell -3750763034362895579; // 0xcbf29ce484222325
   let n = strLen(hex);
-  let i = cell 0;
-  while (@i < n) {
-    acc <- (@acc ^ strByteAt(hex, @i)) * 1099511628211;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      acc <- (@acc ^ strByteAt(hex, i)) * 1099511628211;
+      continue(i + 1)
+    }
   };
   @acc
 }
@@ -915,24 +923,25 @@ pub def worldDigest(w: World): WorldDigest = {
   let n = vecLen(ents);
   hashInt64(hEnt, n);
   hashInt64(hSpa, n);
-  let i = cell 0;
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    hashInt64(hEnt, e.id.slot);
-    hashInt64(hEnt, e.id.gen);
-    hashStr(hEnt, e.tag);
-    hashInt64(hEnt, e.layer);
-    hashVec3(hEnt, e.transform.pos);
-    hashQuat(hEnt, e.transform.rot);
-    hashVec3(hEnt, e.transform.scale);
-    hashVec3(hEnt, e.vel);
-    hashFloat64(hEnt, e.hp);
-    hashInt64(hEnt, e.flags);
-    hashBool(hEnt, e.solid);
-    hashBool(hEnt, e.active);
-    hashInt64(hSpa, e.id.slot);
-    hashCollider(hSpa, entityWorldCollider(e));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let e = vecAt(ents, i);
+      hashInt64(hEnt, e.id.slot);
+      hashInt64(hEnt, e.id.gen);
+      hashStr(hEnt, e.tag);
+      hashInt64(hEnt, e.layer);
+      hashVec3(hEnt, e.transform.pos);
+      hashQuat(hEnt, e.transform.rot);
+      hashVec3(hEnt, e.transform.scale);
+      hashVec3(hEnt, e.vel);
+      hashFloat64(hEnt, e.hp);
+      hashInt64(hEnt, e.flags);
+      hashBool(hEnt, e.solid);
+      hashBool(hEnt, e.active);
+      hashInt64(hSpa, e.id.slot);
+      hashCollider(hSpa, entityWorldCollider(e));
+      continue(i + 1)
+    }
   };
   let entHex = sha256FinishHex(hEnt);
   let spaHex = sha256FinishHex(hSpa);
@@ -960,20 +969,23 @@ def captureTickRecord(w: World): TickRecord = {
   let snaps: Vec EntitySnapshot = vecNew();
   let i = cell 0;
   let n = vecLen(ents);
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    vecPush(snaps, EntitySnapshot {
-      id: e.id,
-      tag: e.tag,
-      layer: e.layer,
-      transform: e.transform,
-      vel: e.vel,
-      hp: e.hp,
-      flags: e.flags,
-      solid: e.solid,
-      active: e.active,
-    });
-    i <- @i + 1
+  for () {
+    if (@i < n) {
+      let e = vecAt(ents, @i);
+      vecPush(snaps, EntitySnapshot {
+        id: e.id,
+        tag: e.tag,
+        layer: e.layer,
+        transform: e.transform,
+        vel: e.vel,
+        hp: e.hp,
+        flags: e.flags,
+        solid: e.solid,
+        active: e.active,
+      });
+      i <- @i + 1;
+      continue()
+    }
   };
   TickRecord {
     tick: d.tick,
@@ -1025,26 +1037,29 @@ pub def worldStepTick(w: World, frame: InputFrame): WorldDigest = {
   // 1. Integrate entity velocities using exact FIXED_DT (1/60 s) + NaN/Inf scrub.
   let nSlots = vecLen(w.slots);
   let i = cell 0;
-  while (@i < nSlots) {
-    let c = vecAt(w.slots, @i);
-    if (c.meta.alive) {
-      match c.entity {
-        Some(e) if (e.active) -> {
-          let nextPos = e.transform.pos + e.vel * FIXED_DT;
-          let nextTr = Transform { ..e.transform, pos: nextPos };
-          let st = scrubTransform(nextTr);
-          let sv = scrubVec3(e.vel, 0.0);
-          let sc = st.scrubbed + sv.scrubbed;
-          if (sc > 0) {
-            w.nonfiniteScrubbed <- @(w.nonfiniteScrubbed) + sc
-          };
-          let updated = Entity { ..e, transform: st.value, vel: sv.value };
-          vecSet(w.slots, @i, SlotCell { meta: c.meta, entity: Some(updated) })
-        },
-        _ -> (),
-      }
-    };
-    i <- @i + 1
+  for () {
+    if (@i < nSlots) {
+      let c = vecAt(w.slots, @i);
+      if (c.meta.alive) {
+        match c.entity {
+          Some(e) if (e.active) -> {
+            let nextPos = e.transform.pos + e.vel * FIXED_DT;
+            let nextTr = Transform { ..e.transform, pos: nextPos };
+            let st = scrubTransform(nextTr);
+            let sv = scrubVec3(e.vel, 0.0);
+            let sc = st.scrubbed + sv.scrubbed;
+            if (sc > 0) {
+              w.nonfiniteScrubbed <- @(w.nonfiniteScrubbed) + sc
+            };
+            let updated = Entity { ..e, transform: st.value, vel: sv.value };
+            vecSet(w.slots, @i, SlotCell { meta: c.meta, entity: Some(updated) })
+          },
+          _ -> (),
+        }
+      };
+      i <- @i + 1;
+      continue()
+    }
   };
 
   // 2. Deterministic solid collision resolution in canonical (slotA < slotB) order.
@@ -1052,23 +1067,27 @@ pub def worldStepTick(w: World, frame: InputFrame): WorldDigest = {
     let ents = worldEntitiesSorted(w);
     let en = vecLen(ents);
     let a = cell 0;
-    while (@a < en) {
-      let ea0 = vecAt(ents, @a);
-      if (ea0.solid && ea0.active) {
-        let b = cell (@a + 1);
-        while (@b < en) {
-          let eb0 = vecAt(ents, @b);
-          if (eb0.solid && eb0.active) {
-            // Re-read fresh positions so cascaded separations remain deterministic.
-            match (worldGetEntity(w, ea0.id), worldGetEntity(w, eb0.id)) {
-              (Some(ea), Some(eb)) -> resolveSolidPair(w, ea, eb),
-              _ -> (),
+    for () {
+      if (@a < en) {
+        let ea0 = vecAt(ents, @a);
+        if (ea0.solid && ea0.active) {
+          for (b = (@a + 1)) {
+            if (b < en) {
+              let eb0 = vecAt(ents, b);
+              if (eb0.solid && eb0.active) {
+                // Re-read fresh positions so cascaded separations remain deterministic.
+                match (worldGetEntity(w, ea0.id), worldGetEntity(w, eb0.id)) {
+                  (Some(ea), Some(eb)) -> resolveSolidPair(w, ea, eb),
+                  _ -> (),
+                }
+              };
+              continue(b + 1)
             }
-          };
-          b <- @b + 1
-        }
-      };
-      a <- @a + 1
+          }
+        };
+        a <- @a + 1;
+        continue()
+      }
     }
   };
 
@@ -1086,11 +1105,12 @@ pub def worldAdvanceTime(w: World, deltaUnits: Int, actions: List InputAction): 
   let clampedDelta = if (deltaUnits < 0) 0 else if (deltaUnits > 1000000000) 1000000000 else deltaUnits;
   let res = accumAdvance(@(w.accumUnits), clampedDelta, FIXED_STEP_UNITS, w.maxSubsteps);
   w.accumUnits <- res.nextAccum;
-  let s = cell 0;
-  while (@s < res.steps) {
-    let frameActs = if (@s == 0) actions else Nil;
-    let _ = worldStepTick(w, InputFrame { tick: @(w.tick), actions: frameActs });
-    s <- @s + 1
+  for (s = 0) {
+    if (s < res.steps) {
+      let frameActs = if (s == 0) actions else Nil;
+      let _ = worldStepTick(w, InputFrame { tick: @(w.tick), actions: frameActs });
+      continue(s + 1)
+    }
   };
   res.steps
 }
@@ -1207,13 +1227,18 @@ def diffTickRecord(ra: TickRecord, rb: TickRecord): Option ReplayDivergence =
     let lim = if (la <= lb) la else lb;
     let i = cell 0;
     let found: Cell (Option ReplayDivergence) = cell None;
-    while (@i < lim) {
-      match @found {
-        Some(_) -> break,
-        None -> {
-          found <- diffEntitySnapshot(ra.tick, vecAt(ra.entities, @i), vecAt(rb.entities, @i));
-          i <- @i + 1
-        },
+    boundary loopDone {
+      for () {
+        if (@i < lim) {
+          match @found {
+            Some(_) -> exit loopDone,
+            None -> {
+              found <- diffEntitySnapshot(ra.tick, vecAt(ra.entities, @i), vecAt(rb.entities, @i));
+              i <- @i + 1
+            },
+          };
+          continue()
+        }
       }
     };
     match @found {
@@ -1248,15 +1273,17 @@ pub def replayDiff(expected: ReplayLog, actual: ReplayLog): Option ReplayDiverge
   let tagsB: Vec Int = vecNew();
   let na = vecLen(expected.records);
   let nb = vecLen(actual.records);
-  let ia = cell 0;
-  while (@ia < na) {
-    vecPush(tagsA, vecAt(expected.records, @ia).digestTag64);
-    ia <- @ia + 1
+  for (ia = 0) {
+    if (ia < na) {
+      vecPush(tagsA, vecAt(expected.records, ia).digestTag64);
+      continue(ia + 1)
+    }
   };
-  let ib = cell 0;
-  while (@ib < nb) {
-    vecPush(tagsB, vecAt(actual.records, @ib).digestTag64);
-    ib <- @ib + 1
+  for (ib = 0) {
+    if (ib < nb) {
+      vecPush(tagsB, vecAt(actual.records, ib).digestTag64);
+      continue(ib + 1)
+    }
   };
   match firstDivergentIdx(tagsA, tagsB) {
     Some(k) -> {
@@ -1279,14 +1306,19 @@ pub def replayDiff(expected: ReplayLog, actual: ReplayLog): Option ReplayDiverge
       // Double-check full SHA-256 hex equality in case of 64-bit tag collision.
       let j = cell 0;
       let res: Cell (Option ReplayDivergence) = cell None;
-      while (@j < na) {
-        let ra = vecAt(expected.records, @j);
-        let rb = vecAt(actual.records, @j);
-        if (ra.digest.combinedHash != rb.digest.combinedHash) {
-          res <- diffTickRecord(ra, rb);
-          break
-        };
-        j <- @j + 1
+      boundary loopDone {
+        for () {
+          if (@j < na) {
+            let ra = vecAt(expected.records, @j);
+            let rb = vecAt(actual.records, @j);
+            if (ra.digest.combinedHash != rb.digest.combinedHash) {
+              res <- diffTickRecord(ra, rb);
+              exit loopDone
+            };
+            j <- @j + 1;
+            continue()
+          }
+        }
       };
       @res
     },

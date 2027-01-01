@@ -61,13 +61,16 @@ def objField(v: Value, key: String): Option Value = match v {
   VObj(fields) -> {
     let cur = cell fields;
     let out: Cell (Option Value) = cell None;
-    while (true) {
-      match @cur {
-        Nil -> break,
-        Cons((k, val), rest) -> {
-          if (k == key) { out <- Some(val); break };
-          cur <- rest
-        },
+    boundary loopDone {
+      for () {
+        match @cur {
+          Nil -> exit loopDone,
+          Cons((k, val), rest) -> {
+            if (k == key) { out <- Some(val); exit loopDone };
+            cur <- rest
+          },
+        };
+        continue()
       }
     };
     @out
@@ -142,15 +145,18 @@ def encodeHttpResponse(resp: HttpResponse): Bytes = {
 
 def findHeaderEnd(raw: String): Int = {
   let n = strLen(raw);
-  let i = cell 0;
   let found = cell -1;
-  while (@i + 3 < n) {
-    if (strByteAt(raw, @i) == 13 && strByteAt(raw, @i + 1) == 10
-      && strByteAt(raw, @i + 2) == 13 && strByteAt(raw, @i + 3) == 10) {
-      found <- @i;
-      break
-    };
-    i <- @i + 1
+  boundary loopDone {
+    for (i = 0) {
+      if (i + 3 < n) {
+        if (strByteAt(raw, i) == 13 && strByteAt(raw, i + 1) == 10
+          && strByteAt(raw, i + 2) == 13 && strByteAt(raw, i + 3) == 10) {
+          found <- i;
+          exit loopDone
+        };
+        continue(i + 1)
+      }
+    }
   };
   @found
 }
@@ -159,25 +165,28 @@ def parseQueryParamInt(query: String, key: String, fallback: Int): Int = {
   let parts = strSplitChar(query, '&');
   let cur = cell parts;
   let out = cell fallback;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(kv, rest) -> {
-        cur <- rest;
-        match strIndexOfByte(kv, 61, 0) { // '='
-          Some(eqPos) -> {
-            let k = strSlice(kv, 0, eqPos);
-            if (k == key) {
-              let valStr = strSlice(kv, eqPos + 1, strLen(kv));
-              match parseInt(strTrim(valStr)) {
-                Ok(v) -> { out <- v; break },
-                Err(_) -> (),
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(kv, rest) -> {
+          cur <- rest;
+          match strIndexOfByte(kv, 61, 0) { // '='
+            Some(eqPos) -> {
+              let k = strSlice(kv, 0, eqPos);
+              if (k == key) {
+                let valStr = strSlice(kv, eqPos + 1, strLen(kv));
+                match parseInt(strTrim(valStr)) {
+                  Ok(v) -> { out <- v; exit loopDone },
+                  Err(_) -> (),
+                }
               }
-            }
-          },
-          None -> (),
-        }
-      },
+            },
+            None -> (),
+          }
+        },
+      };
+      continue()
     }
   };
   @out
@@ -204,20 +213,23 @@ def parseHttpHeader(headerText: String): (String, String, String, Int) = {
   };
   let contentLen = cell 0;
   let cur = cell lines;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(line, rest) -> {
-        cur <- rest;
-        let tl = strTrim(line);
-        if (strStartsWith(tl, "Content-Length:") || strStartsWith(tl, "content-length:")) {
-          let vStr = strTrim(strSlice(tl, 15, strLen(tl)));
-          match parseInt(vStr) {
-            Ok(n) -> contentLen <- n,
-            Err(_) -> (),
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(line, rest) -> {
+          cur <- rest;
+          let tl = strTrim(line);
+          if (strStartsWith(tl, "Content-Length:") || strStartsWith(tl, "content-length:")) {
+            let vStr = strTrim(strSlice(tl, 15, strLen(tl)));
+            match parseInt(vStr) {
+              Ok(n) -> contentLen <- n,
+              Err(_) -> (),
+            }
           }
-        }
-      },
+        },
+      };
+      continue()
     }
   };
   (method, path, query, @contentLen)
@@ -230,15 +242,20 @@ def readHttpRequest(stream: TcpStream, maxBody: Int): Result HttpRequest String 
   let headerEnd = cell -1;
   let rawStr = cell "";
   let readErr: Cell (Option String) = cell None;
-  while (@headerEnd < 0 && bytesLen(buf) < 65536) {
-    match tcpReadBytes(stream, scratch, 4096) {
-      Err(e) -> { readErr <- Some(e); break },
-      Ok(0) -> break,
-      Ok(n) -> {
-        bytesPushSlice(buf, scratch, 0, n);
-        rawStr <- bytesSliceToString(buf, 0, bytesLen(buf));
-        headerEnd <- findHeaderEnd(@rawStr)
-      },
+  boundary loopDone {
+    for () {
+      if (@headerEnd < 0 && bytesLen(buf) < 65536) {
+        match tcpReadBytes(stream, scratch, 4096) {
+          Err(e) -> { readErr <- Some(e); exit loopDone },
+          Ok(0) -> exit loopDone,
+          Ok(n) -> {
+            bytesPushSlice(buf, scratch, 0, n);
+            rawStr <- bytesSliceToString(buf, 0, bytesLen(buf));
+            headerEnd <- findHeaderEnd(@rawStr)
+          },
+        };
+        continue()
+      }
     }
   };
   match @readErr {
@@ -255,15 +272,20 @@ def readHttpRequest(stream: TcpStream, maxBody: Int): Result HttpRequest String 
         let curBodyLen = bytesLen(buf) - bodyStart;
         let need = cl - curBodyLen;
         let rem = cell need;
-        while (@rem > 0) {
-          let toRead = if (@rem > 4096) 4096 else @rem;
-          match tcpReadBytes(stream, scratch, toRead) {
-            Err(e) -> { readErr <- Some(e); break },
-            Ok(0) -> break,
-            Ok(n) -> {
-              bytesPushSlice(buf, scratch, 0, n);
-              rem <- @rem - n
-            },
+        boundary loopDone {
+          for () {
+            if (@rem > 0) {
+              let toRead = if (@rem > 4096) 4096 else @rem;
+              match tcpReadBytes(stream, scratch, toRead) {
+                Err(e) -> { readErr <- Some(e); exit loopDone },
+                Ok(0) -> exit loopDone,
+                Ok(n) -> {
+                  bytesPushSlice(buf, scratch, 0, n);
+                  rem <- @rem - n
+                },
+              };
+              continue()
+            }
           }
         };
         match @readErr {
@@ -355,18 +377,21 @@ pub def handleMcpMessage(w: World, hooks: ArgusHooks, rawLine: String): Option S
 
 /// Run the live stdio JSON-RPC 2.0 MCP server loop (clean stdout protocol only).
 pub def runMcpStdioServer(w: World, hooks: ArgusHooks): Void = {
-  while (true) {
-    match readLine() {
-      None -> break,
-      Some(raw) -> {
-        let trimmed = strTrim(raw);
-        if (strLen(trimmed) > 0) {
-          match handleMcpMessage(w, hooks, trimmed) {
-            Some(reply) -> printLn(reply),
-            None -> (),
+  boundary loopDone {
+    for () {
+      match readLine() {
+        None -> exit loopDone,
+        Some(raw) -> {
+          let trimmed = strTrim(raw);
+          if (strLen(trimmed) > 0) {
+            match handleMcpMessage(w, hooks, trimmed) {
+              Some(reply) -> printLn(reply),
+              None -> (),
+            }
           }
-        }
-      },
+        },
+      };
+      continue()
     }
   }
 }
@@ -481,31 +506,36 @@ pub def serveArgusHttp(
       onReady(actualPort);
       let served = cell 0;
       let stop = cell false;
-      while (!(@stop) && (maxRequests <= 0 || @served < maxRequests)) {
-        match tcpAccept(listener) {
-          Err(e) -> {
-            eprintLn("[argus.server] accept error: " + e);
-            break
-          },
-          Ok(stream) -> {
-            let _ = tcpSetNoDelay(stream, true);
-            match readHttpRequest(stream, 1048576) {
+      boundary loopDone {
+        for () {
+          if (!(@stop) && (maxRequests <= 0 || @served < maxRequests)) {
+            match tcpAccept(listener) {
               Err(e) -> {
-                let resp = httpJsonResp(400, "Bad Request", valueToJson(VObj(["error" := e])));
-                let raw = encodeHttpResponse(resp);
-                let _ = tcpWriteBytes(stream, raw, bytesLen(raw));
-                ()
+                eprintLn("[argus.server] accept error: " + e);
+                exit loopDone
               },
-              Ok(req) -> {
-                let (resp, wantStop) = handleHttpRequest(w, hooks, req, defaultWidth, defaultHeight);
-                let raw = encodeHttpResponse(resp);
-                let _ = tcpWriteBytes(stream, raw, bytesLen(raw));
-                if (wantStop) stop <- true
+              Ok(stream) -> {
+                let _ = tcpSetNoDelay(stream, true);
+                match readHttpRequest(stream, 1048576) {
+                  Err(e) -> {
+                    let resp = httpJsonResp(400, "Bad Request", valueToJson(VObj(["error" := e])));
+                    let raw = encodeHttpResponse(resp);
+                    let _ = tcpWriteBytes(stream, raw, bytesLen(raw));
+                    ()
+                  },
+                  Ok(req) -> {
+                    let (resp, wantStop) = handleHttpRequest(w, hooks, req, defaultWidth, defaultHeight);
+                    let raw = encodeHttpResponse(resp);
+                    let _ = tcpWriteBytes(stream, raw, bytesLen(raw));
+                    if (wantStop) stop <- true
+                  },
+                };
+                tcpClose(stream);
+                served <- @served + 1
               },
             };
-            tcpClose(stream);
-            served <- @served + 1
-          },
+            continue()
+          }
         }
       };
       tcpCloseListener(listener);

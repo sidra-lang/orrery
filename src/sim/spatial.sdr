@@ -443,17 +443,18 @@ pub def closestCapsuleSegmentToAabb3(cap: Capsule, box: Aabb3): (Vec3, Vec3) = {
     let lo = cell 0.0;
     let hi = cell 1.0;
     let phi = 0.6180339887498949;
-    let it = cell 0;
-    while (@it < 24) {
-      let span = @hi - @lo;
-      let m1 = @hi - phi * span;
-      let m2 = @lo + phi * span;
-      if (evalDistSq(m1) <= evalDistSq(m2)) {
-        hi <- m2
-      } else {
-        lo <- m1
-      };
-      it <- @it + 1
+    for (it = 0) {
+      if (it < 24) {
+        let span = @hi - @lo;
+        let m1 = @hi - phi * span;
+        let m2 = @lo + phi * span;
+        if (evalDistSq(m1) <= evalDistSq(m2)) {
+          hi <- m2
+        } else {
+          lo <- m1
+        };
+        continue(it + 1)
+      }
     };
     let tBest = 0.5 * (@lo + @hi);
     let sp = cap.a + ab * tBest;
@@ -939,25 +940,30 @@ pub def raycastCollider(ray: Ray3, col: Collider, maxT: Float): Option RayHit = 
 def sortAndDedupInts(xs: Vec Int): Vec Int = {
   let n = vecLen(xs);
   // Insertion sort is O(k log k) / O(k^2) on small query sets and 100% deterministic.
-  let i = cell 1;
-  while (@i < n) {
-    let key = vecAt(xs, @i);
-    let j = cell (@i - 1);
-    while (@j >= 0 && vecAt(xs, @j) > key) {
-      vecSet(xs, @j + 1, vecAt(xs, @j));
-      j <- @j - 1
-    };
-    vecSet(xs, @j + 1, key);
-    i <- @i + 1
+  for (i = 1) {
+    if (i < n) {
+      let key = vecAt(xs, i);
+      let j = cell (i - 1);
+      for () {
+        if (@j >= 0 && vecAt(xs, @j) > key) {
+          vecSet(xs, @j + 1, vecAt(xs, @j));
+          j <- @j - 1;
+          continue()
+        }
+      };
+      vecSet(xs, @j + 1, key);
+      continue(i + 1)
+    }
   };
   let out: Vec Int = vecNew();
-  let k = cell 0;
-  while (@k < n) {
-    let v = vecAt(xs, @k);
-    if (vecLen(out) == 0 || vecAt(out, vecLen(out) - 1) != v) {
-      vecPush(out, v)
-    };
-    k <- @k + 1
+  for (k = 0) {
+    if (k < n) {
+      let v = vecAt(xs, k);
+      if (vecLen(out) == 0 || vecAt(out, vecLen(out) - 1) != v) {
+        vecPush(out, v)
+      };
+      continue(k + 1)
+    }
   };
   out
 }
@@ -997,21 +1003,25 @@ pub def grid2Insert(g: Grid2, id: Int, bounds: Aabb2): Void = {
   let nx = gridSpanCap(x0, x1, 64);
   let ny = gridSpanCap(y0, y1, 64);
   let dy = cell 0;
-  while (@dy < ny) {
-    let dx = cell 0;
-    while (@dx < nx) {
-      let key = (x0 + @dx, y0 + @dy);
-      match mapGet(g.cells, key) {
-        Some(bucket) -> vecPush(bucket, id),
-        None -> {
-          let bucket: Vec Int = vecNew();
-          vecPush(bucket, id);
-          mapInsert(g.cells, key, bucket)
-        },
+  for () {
+    if (@dy < ny) {
+      for (dx = 0) {
+        if (dx < nx) {
+          let key = (x0 + dx, y0 + @dy);
+          match mapGet(g.cells, key) {
+            Some(bucket) -> vecPush(bucket, id),
+            None -> {
+              let bucket: Vec Int = vecNew();
+              vecPush(bucket, id);
+              mapInsert(g.cells, key, bucket)
+            },
+          };
+          continue(dx + 1)
+        }
       };
-      dx <- @dx + 1
-    };
-    dy <- @dy + 1
+      dy <- @dy + 1;
+      continue()
+    }
   }
 }
 
@@ -1025,23 +1035,30 @@ pub def grid2QueryAabb(g: Grid2, bounds: Aabb2): Vec Int = {
   let nx = gridSpanCap(x0, x1, 64);
   let ny = gridSpanCap(y0, y1, 64);
   let dy = cell 0;
-  while (@dy < ny) {
-    let dx = cell 0;
-    while (@dx < nx) {
-      match mapGet(g.cells, (x0 + @dx, y0 + @dy)) {
-        Some(bucket) -> {
-          let k = cell 0;
-          let bn = vecLen(bucket);
-          while (@k < bn) {
-            vecPush(raw, vecAt(bucket, @k));
-            k <- @k + 1
-          }
-        },
-        None -> (),
+  for () {
+    if (@dy < ny) {
+      for (dx = 0) {
+        if (dx < nx) {
+          match mapGet(g.cells, (x0 + dx, y0 + @dy)) {
+            Some(bucket) -> {
+              let k = cell 0;
+              let bn = vecLen(bucket);
+              for () {
+                if (@k < bn) {
+                  vecPush(raw, vecAt(bucket, @k));
+                  k <- @k + 1;
+                  continue()
+                }
+              }
+            },
+            None -> (),
+          };
+          continue(dx + 1)
+        }
       };
-      dx <- @dx + 1
-    };
-    dy <- @dy + 1
+      dy <- @dy + 1;
+      continue()
+    }
   };
   sortAndDedupInts(raw)
 }
@@ -1063,22 +1080,25 @@ pub def grid2Raycast(
   let best: Cell (Option SpatialHit) = cell None;
   let i = cell 0;
   let n = vecLen(cands);
-  while (@i < n) {
-    let id = vecAt(cands, @i);
-    match testItem(id, ray, maxT) {
-      Some(h) if (h.t >= 0.0 && h.t <= maxT && h.t < @bestT) -> {
-        bestT <- h.t;
-        best <- Some(SpatialHit {
-          targetId: id,
-          t: h.t,
-          point: h.point,
-          normal: h.normal,
-          penetration: 0.0,
-        })
-      },
-      _ -> (),
-    };
-    i <- @i + 1
+  for () {
+    if (@i < n) {
+      let id = vecAt(cands, @i);
+      match testItem(id, ray, maxT) {
+        Some(h) if (h.t >= 0.0 && h.t <= maxT && h.t < @bestT) -> {
+          bestT <- h.t;
+          best <- Some(SpatialHit {
+            targetId: id,
+            t: h.t,
+            point: h.point,
+            normal: h.normal,
+            penetration: 0.0,
+          })
+        },
+        _ -> (),
+      };
+      i <- @i + 1;
+      continue()
+    }
   };
   @best
 }
@@ -1115,14 +1135,15 @@ def bvh3BuildRange(
   let bounds = cell aabb3Empty();
   let cMin = cell vec3(1.0e30, 1.0e30, 1.0e30);
   let cMax = cell vec3(-1.0e30, -1.0e30, -1.0e30);
-  let i = cell start;
-  while (@i < start + count) {
-    let it = vecAt(items, @i);
-    bounds <- aabb3Union(@bounds, it.bounds);
-    let c = aabb3Center(it.bounds);
-    cMin <- vec3(minF((@cMin).x, c.x), minF((@cMin).y, c.y), minF((@cMin).z, c.z));
-    cMax <- vec3(maxF((@cMax).x, c.x), maxF((@cMax).y, c.y), maxF((@cMax).z, c.z));
-    i <- @i + 1
+  for (i = start) {
+    if (i < start + count) {
+      let it = vecAt(items, i);
+      bounds <- aabb3Union(@bounds, it.bounds);
+      let c = aabb3Center(it.bounds);
+      cMin <- vec3(minF((@cMin).x, c.x), minF((@cMin).y, c.y), minF((@cMin).z, c.z));
+      cMax <- vec3(maxF((@cMax).x, c.x), maxF((@cMax).y, c.y), maxF((@cMax).z, c.z));
+      continue(i + 1)
+    }
   };
   if (count <= 4 || depth >= 24) {
     vecPush(nodes, Bvh3Node { bounds: @bounds, left: start, right: -1, count: count });
@@ -1135,16 +1156,19 @@ def bvh3BuildRange(
       else 0.5 * ((@cMin).z + (@cMax).z);
     let lo = cell start;
     let hi = cell (start + count - 1);
-    while (@lo <= @hi) {
-      let c = aabb3Center(vecAt(items, @lo).bounds);
-      let cv = if (axis == 0) c.x else if (axis == 1) c.y else c.z;
-      if (cv < midVal) {
-        lo <- @lo + 1
-      } else {
-        let tmp = vecAt(items, @lo);
-        vecSet(items, @lo, vecAt(items, @hi));
-        vecSet(items, @hi, tmp);
-        hi <- @hi - 1
+    for () {
+      if (@lo <= @hi) {
+        let c = aabb3Center(vecAt(items, @lo).bounds);
+        let cv = if (axis == 0) c.x else if (axis == 1) c.y else c.z;
+        if (cv < midVal) {
+          lo <- @lo + 1
+        } else {
+          let tmp = vecAt(items, @lo);
+          vecSet(items, @lo, vecAt(items, @hi));
+          vecSet(items, @hi, tmp);
+          hi <- @hi - 1
+        };
+        continue()
       }
     };
     let split = bvhSplitIndex(@lo - start, count);
@@ -1160,22 +1184,27 @@ def bvh3BuildRange(
 pub def bvh3Build(srcItems: Vec Bvh3Item): Bvh3 = {
   let items: Vec Bvh3Item = vecNew();
   let n = vecLen(srcItems);
-  let i = cell 0;
-  while (@i < n) {
-    vecPush(items, vecAt(srcItems, @i));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      vecPush(items, vecAt(srcItems, i));
+      continue(i + 1)
+    }
   };
   // Canonical sort by item id before partitioning.
-  let s = cell 1;
-  while (@s < n) {
-    let key = vecAt(items, @s);
-    let j = cell (@s - 1);
-    while (@j >= 0 && vecAt(items, @j).id > key.id) {
-      vecSet(items, @j + 1, vecAt(items, @j));
-      j <- @j - 1
-    };
-    vecSet(items, @j + 1, key);
-    s <- @s + 1
+  for (s = 1) {
+    if (s < n) {
+      let key = vecAt(items, s);
+      let j = cell (s - 1);
+      for () {
+        if (@j >= 0 && vecAt(items, @j).id > key.id) {
+          vecSet(items, @j + 1, vecAt(items, @j));
+          j <- @j - 1;
+          continue()
+        }
+      };
+      vecSet(items, @j + 1, key);
+      continue(s + 1)
+    }
   };
   let nodes: Vec Bvh3Node = vecNew();
   if (n > 0) {
@@ -1195,26 +1224,30 @@ pub def bvh3QueryAabb(bvh: Bvh3, queryBox: Aabb3): Vec Int = {
   } else {
     let stack: Vec Int = vecNew();
     vecPush(stack, 0);
-    while (vecLen(stack) > 0) {
-      let topIdx = vecLen(stack) - 1;
-      let nodeIdx = vecAt(stack, topIdx);
-      // Pop via explicit stack pointer or vecPop.
-      let _ = std.vec.vecPop(stack);
-      let node = vecAt(bvh.nodes, nodeIdx);
-      if (aabb3Overlaps(node.bounds, queryBox)) {
-        if (node.count > 0) {
-          let k = cell node.left;
-          while (@k < node.left + node.count) {
-            let it = vecAt(bvh.items, @k);
-            if (aabb3Overlaps(it.bounds, queryBox)) {
-              vecPush(hits, it.id)
-            };
-            k <- @k + 1
+    for () {
+      if (vecLen(stack) > 0) {
+        let topIdx = vecLen(stack) - 1;
+        let nodeIdx = vecAt(stack, topIdx);
+        // Pop via explicit stack pointer or vecPop.
+        let _ = std.vec.vecPop(stack);
+        let node = vecAt(bvh.nodes, nodeIdx);
+        if (aabb3Overlaps(node.bounds, queryBox)) {
+          if (node.count > 0) {
+            for (k = node.left) {
+              if (k < node.left + node.count) {
+                let it = vecAt(bvh.items, k);
+                if (aabb3Overlaps(it.bounds, queryBox)) {
+                  vecPush(hits, it.id)
+                };
+                continue(k + 1)
+              }
+            }
+          } else {
+            if (node.right >= 0) vecPush(stack, node.right);
+            if (node.left >= 0) vecPush(stack, node.left)
           }
-        } else {
-          if (node.right >= 0) vecPush(stack, node.right);
-          if (node.left >= 0) vecPush(stack, node.left)
-        }
+        };
+        continue()
       }
     };
     sortAndDedupInts(hits)
@@ -1236,43 +1269,47 @@ pub def bvh3Raycast(
     let best: Cell (Option SpatialHit) = cell None;
     let stack: Vec Int = vecNew();
     vecPush(stack, 0);
-    while (vecLen(stack) > 0) {
-      let nodeIdx = match std.vec.vecPop(stack) { Some(v) -> v, None -> -1 };
-      if (nodeIdx >= 0) {
-        let node = vecAt(bvh.nodes, nodeIdx);
-        match ray3Aabb3Intersect(ray, node.bounds, @bestT) {
-          Some(_) -> {
-            if (node.count > 0) {
-              let k = cell node.left;
-              while (@k < node.left + node.count) {
-                let it = vecAt(bvh.items, @k);
-                match ray3Aabb3Intersect(ray, it.bounds, @bestT) {
-                  Some(_) -> match testItem(it.id, ray, @bestT) {
-                    Some(h) if (h.t >= 0.0 && h.t <= @bestT
-                      && (h.t < @bestT || it.id < @bestId)) -> {
-                      bestT <- h.t;
-                      bestId <- it.id;
-                      best <- Some(SpatialHit {
-                        targetId: it.id,
-                        t: h.t,
-                        point: h.point,
-                        normal: h.normal,
-                        penetration: 0.0,
-                      })
-                    },
-                    _ -> (),
-                  },
-                  None -> (),
-                };
-                k <- @k + 1
+    for () {
+      if (vecLen(stack) > 0) {
+        let nodeIdx = match std.vec.vecPop(stack) { Some(v) -> v, None -> -1 };
+        if (nodeIdx >= 0) {
+          let node = vecAt(bvh.nodes, nodeIdx);
+          match ray3Aabb3Intersect(ray, node.bounds, @bestT) {
+            Some(_) -> {
+              if (node.count > 0) {
+                for (k = node.left) {
+                  if (k < node.left + node.count) {
+                    let it = vecAt(bvh.items, k);
+                    match ray3Aabb3Intersect(ray, it.bounds, @bestT) {
+                      Some(_) -> match testItem(it.id, ray, @bestT) {
+                        Some(h) if (h.t >= 0.0 && h.t <= @bestT
+                          && (h.t < @bestT || it.id < @bestId)) -> {
+                          bestT <- h.t;
+                          bestId <- it.id;
+                          best <- Some(SpatialHit {
+                            targetId: it.id,
+                            t: h.t,
+                            point: h.point,
+                            normal: h.normal,
+                            penetration: 0.0,
+                          })
+                        },
+                        _ -> (),
+                      },
+                      None -> (),
+                    };
+                    continue(k + 1)
+                  }
+                }
+              } else {
+                if (node.right >= 0) vecPush(stack, node.right);
+                if (node.left >= 0) vecPush(stack, node.left)
               }
-            } else {
-              if (node.right >= 0) vecPush(stack, node.right);
-              if (node.left >= 0) vecPush(stack, node.left)
-            }
-          },
-          None -> (),
-        }
+            },
+            None -> (),
+          }
+        };
+        continue()
       }
     };
     @best

@@ -79,30 +79,32 @@ def testArgusMultiWavePlaytestAndWhoAteInput(): Void = {
   let sawUpgradeModal = cell false;
   let verifiedModalPreemption = cell false;
   let sawChargerInWave2 = cell false;
-  let tick = cell 0;
-  while (@tick < 1200 && roguelikeWave(g) < 3) {
-    if (roguelikePhase(g) == RL_PHASE_UPGRADE && !(@verifiedModalPreemption)) {
-      sawUpgradeModal <- true;
-      // Verify `who-ate-input`: sending gameplay move/attack while modal is open MUST be intercepted by modal!
-      let tNow = worldTick(roguelikeWorld(g));
-      let trBefore = len(argusGetInputTrace(roguelikeWorld(g)));
-      let _ = roguelikeStepTick(g, inputFrame(tNow, [inputMove(1.0, 0.0), inputAction("attack", true)]));
-      let trAfter = len(argusGetInputTrace(roguelikeWorld(g)));
-      let modalStr = match worldModal(roguelikeWorld(g)) { Some(s) -> s, None -> "" };
-      let feel = roguelikeFeelReport(g);
-      verifiedModalPreemption <- (modalStr == "upgrade_draft" && trAfter > trBefore && feel.uiInterceptedInputs >= 2)
-    };
-    if (roguelikeWave(g) == 2) {
-      let ents = worldEntitiesSorted(roguelikeWorld(g));
-      let ei = cell 0;
-      while (@ei < vecLen(ents)) {
-        if (vecAt(ents, @ei).tag == "enemy_charger") sawChargerInWave2 <- true;
-        ei <- @ei + 1
-      }
-    };
-    let frame = roguelikeBotDecideFrame(g);
-    let _ = roguelikeStepTick(g, frame);
-    tick <- @tick + 1
+  for (tick = 0) {
+    if (tick < 1200 && roguelikeWave(g) < 3) {
+      if (roguelikePhase(g) == RL_PHASE_UPGRADE && !(@verifiedModalPreemption)) {
+        sawUpgradeModal <- true;
+        // Verify `who-ate-input`: sending gameplay move/attack while modal is open MUST be intercepted by modal!
+        let tNow = worldTick(roguelikeWorld(g));
+        let trBefore = len(argusGetInputTrace(roguelikeWorld(g)));
+        let _ = roguelikeStepTick(g, inputFrame(tNow, [inputMove(1.0, 0.0), inputAction("attack", true)]));
+        let trAfter = len(argusGetInputTrace(roguelikeWorld(g)));
+        let modalStr = match worldModal(roguelikeWorld(g)) { Some(s) -> s, None -> "" };
+        let feel = roguelikeFeelReport(g);
+        verifiedModalPreemption <- (modalStr == "upgrade_draft" && trAfter > trBefore && feel.uiInterceptedInputs >= 2)
+      };
+      if (roguelikeWave(g) == 2) {
+        let ents = worldEntitiesSorted(roguelikeWorld(g));
+        for (ei = 0) {
+          if (ei < vecLen(ents)) {
+            if (vecAt(ents, ei).tag == "enemy_charger") sawChargerInWave2 <- true;
+            continue(ei + 1)
+          }
+        }
+      };
+      let frame = roguelikeBotDecideFrame(g);
+      let _ = roguelikeStepTick(g, frame);
+      continue(tick + 1)
+    }
   };
 
   check("argus bot: cleared wave 1 & reached wave >= 2", roguelikeWave(g) >= 2);
@@ -127,12 +129,13 @@ def testCameraTogglePreservesDigest(): Void = {
   let g2 = roguelikeNewHeadless(77);
   let _ = roguelikeToggleCamera(g2);
   check("camera toggle: 25d vs 2d flag", !roguelikeIsOrtho2d(g1) && roguelikeIsOrtho2d(g2));
-  let i = cell 0;
-  while (@i < 90) {
-    let f = roguelikeBotDecideFrame(g1);
-    let _ = roguelikeStepTick(g1, f);
-    let _ = roguelikeStepTick(g2, f);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 90) {
+      let f = roguelikeBotDecideFrame(g1);
+      let _ = roguelikeStepTick(g1, f);
+      let _ = roguelikeStepTick(g2, f);
+      continue(i + 1)
+    }
   };
   check("camera toggle: bit-exact identical WorldDigest", roguelikeDigest(g1) == roguelikeDigest(g2))
 }
@@ -143,18 +146,20 @@ def testLiveInputCaptureToHeadlessReplayEquivalence(): Void = {
   rlAppKeyDown(app, "d");
   rlAppPointerMove(app, 680.0, 220.0);
   rlAppPointerDown(app, 680.0, 220.0, 0);
-  let i = cell 0;
-  while (@i < 30) {
-    let _ = rlAppStepAndRender(app, 0.0166667);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 30) {
+      let _ = rlAppStepAndRender(app, 0.0166667);
+      continue(i + 1)
+    }
   };
   rlAppKeyDown(app, " ");
   rlAppKeyUp(app, "d");
   rlAppKeyDown(app, "w");
-  let j = cell 0;
-  while (@j < 45) {
-    let _ = rlAppStepAndRender(app, 0.0166667);
-    j <- @j + 1
+  for (j = 0) {
+    if (j < 45) {
+      let _ = rlAppStepAndRender(app, 0.0166667);
+      continue(j + 1)
+    }
   };
   rlAppKeyUp(app, "w");
   rlAppPointerUp(app, 680.0, 220.0, 0);
@@ -166,10 +171,11 @@ def testLiveInputCaptureToHeadlessReplayEquivalence(): Void = {
 
 def runSingleDeterministicRun(seed: Int, ticks: Int): String = {
   let g = roguelikeNewHeadless(seed);
-  let i = cell 0;
-  while (@i < ticks) {
-    let _ = roguelikeStepTick(g, roguelikeBotDecideFrame(g));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < ticks) {
+      let _ = roguelikeStepTick(g, roguelikeBotDecideFrame(g));
+      continue(i + 1)
+    }
   };
   roguelikeDigest(g).combinedHash
 }
@@ -177,17 +183,19 @@ def runSingleDeterministicRun(seed: Int, ticks: Int): String = {
 def testParallel16WayDeterminism(): Void = {
   let expected = runSingleDeterministicRun(1234, 240);
   let tasks: Vec (Task String) = vecNew();
-  let i = cell 0;
-  while (@i < 16) {
-    vecPush(tasks, spawn(() -> runSingleDeterministicRun(1234, 240)));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 16) {
+      vecPush(tasks, spawn(() -> runSingleDeterministicRun(1234, 240)));
+      continue(i + 1)
+    }
   };
   let allMatch = cell true;
-  let j = cell 0;
-  while (@j < 16) {
-    let h = await(vecAt(tasks, @j));
-    if (h != expected) allMatch <- false;
-    j <- @j + 1
+  for (j = 0) {
+    if (j < 16) {
+      let h = await(vecAt(tasks, j));
+      if (h != expected) allMatch <- false;
+      continue(j + 1)
+    }
   };
   check("16-way parallel roguelike determinism: identical SHA-256 WorldDigest", @allMatch)
 }
@@ -214,10 +222,11 @@ def testCarafeHudAndThreeGpuHeadless(): Void = {
   check("carafe hud: playing + argus debug emits quads & text", playOk);
 
   // Advance to Wave 1 upgrade modal & check Carafe renders the 3-card upgrade modal
-  let i = cell 0;
-  while (@i < 500 && roguelikePhase(g) != RL_PHASE_UPGRADE) {
-    let _ = roguelikeStepTick(g, roguelikeBotDecideFrame(g));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 500 && roguelikePhase(g) != RL_PHASE_UPGRADE) {
+      let _ = roguelikeStepTick(g, roguelikeBotDecideFrame(g));
+      continue(i + 1)
+    }
   };
   let fbUpg = rlHudSync(hud, roguelikeHudSnapshot(g, 60), 1280.0, 720.0);
   let upgOk = match fbUpg {

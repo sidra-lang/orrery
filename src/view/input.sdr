@@ -224,10 +224,11 @@ pub def inputCaptureFlushFrame(cap: InputCapture, tick: Int): InputFrame = {
 
   // Pending edge-triggered actions in arrival order
   let n = vecLen(cap.pendingActions);
-  let i = cell 0;
-  while (@i < n) {
-    acts <- Cons(vecAt(cap.pendingActions, @i), @acts);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      acts <- Cons(vecAt(cap.pendingActions, i), @acts);
+      continue(i + 1)
+    }
   };
   vecClear(cap.pendingActions);
 

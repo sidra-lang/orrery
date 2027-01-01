@@ -112,22 +112,26 @@ pub def meshSphere(radius: Float, segU: Int, segV: Int): Mesh3 = {
     vec3(radius * sp * cos(theta), radius * cos(phi), radius * sp * sin(theta))
   };
   let vi = cell 0;
-  while (@vi < vN) {
-    let ui = cell 0;
-    while (@ui < uN) {
-      let p00 = ptAt(@ui, @vi);
-      let p10 = ptAt(@ui + 1, @vi);
-      let p11 = ptAt(@ui + 1, @vi + 1);
-      let p01 = ptAt(@ui, @vi + 1);
-      if (@vi > 0) {
-        vecPush(tris, triFromVerts(p00, p10, p11))
+  for () {
+    if (@vi < vN) {
+      for (ui = 0) {
+        if (ui < uN) {
+          let p00 = ptAt(ui, @vi);
+          let p10 = ptAt(ui + 1, @vi);
+          let p11 = ptAt(ui + 1, @vi + 1);
+          let p01 = ptAt(ui, @vi + 1);
+          if (@vi > 0) {
+            vecPush(tris, triFromVerts(p00, p10, p11))
+          };
+          if (@vi < vN - 1) {
+            vecPush(tris, triFromVerts(p00, p11, p01))
+          };
+          continue(ui + 1)
+        }
       };
-      if (@vi < vN - 1) {
-        vecPush(tris, triFromVerts(p00, p11, p01))
-      };
-      ui <- @ui + 1
-    };
-    vi <- @vi + 1
+      vi <- @vi + 1;
+      continue()
+    }
   };
   Mesh3 { name: "sphere", tris: tris }
 }
@@ -146,47 +150,56 @@ pub def meshCapsule(halfH: Float, radius: Float, segU: Int, segCap: Int): Mesh3 
   };
   // Top hemisphere
   let ci = cell 0;
-  while (@ci < cN) {
-    let phi0 = (pi * 0.5) * intToFloat(@ci) / intToFloat(cN);
-    let phi1 = (pi * 0.5) * intToFloat(@ci + 1) / intToFloat(cN);
-    let ui = cell 0;
-    while (@ui < uN) {
-      let p00 = ringPt(@ui, halfH, phi0);
-      let p10 = ringPt(@ui + 1, halfH, phi0);
-      let p11 = ringPt(@ui + 1, halfH, phi1);
-      let p01 = ringPt(@ui, halfH, phi1);
-      if (@ci > 0) vecPush(tris, triFromVerts(p00, p10, p11));
-      vecPush(tris, triFromVerts(p00, p11, p01));
-      ui <- @ui + 1
-    };
-    ci <- @ci + 1
+  for () {
+    if (@ci < cN) {
+      let phi0 = (pi * 0.5) * intToFloat(@ci) / intToFloat(cN);
+      let phi1 = (pi * 0.5) * intToFloat(@ci + 1) / intToFloat(cN);
+      for (ui = 0) {
+        if (ui < uN) {
+          let p00 = ringPt(ui, halfH, phi0);
+          let p10 = ringPt(ui + 1, halfH, phi0);
+          let p11 = ringPt(ui + 1, halfH, phi1);
+          let p01 = ringPt(ui, halfH, phi1);
+          if (@ci > 0) vecPush(tris, triFromVerts(p00, p10, p11));
+          vecPush(tris, triFromVerts(p00, p11, p01));
+          continue(ui + 1)
+        }
+      };
+      ci <- @ci + 1;
+      continue()
+    }
   };
   // Cylinder body
-  let ui = cell 0;
-  while (@ui < uN) {
-    let p00 = ringPt(@ui, halfH, pi * 0.5);
-    let p10 = ringPt(@ui + 1, halfH, pi * 0.5);
-    let p11 = ringPt(@ui + 1, -halfH, pi * 0.5);
-    let p01 = ringPt(@ui, -halfH, pi * 0.5);
-    pushQuad(tris, p00, p10, p11, p01);
-    ui <- @ui + 1
+  for (ui = 0) {
+    if (ui < uN) {
+      let p00 = ringPt(ui, halfH, pi * 0.5);
+      let p10 = ringPt(ui + 1, halfH, pi * 0.5);
+      let p11 = ringPt(ui + 1, -halfH, pi * 0.5);
+      let p01 = ringPt(ui, -halfH, pi * 0.5);
+      pushQuad(tris, p00, p10, p11, p01);
+      continue(ui + 1)
+    }
   };
   // Bottom hemisphere
   let bi = cell 0;
-  while (@bi < cN) {
-    let phi0 = pi * 0.5 + (pi * 0.5) * intToFloat(@bi) / intToFloat(cN);
-    let phi1 = pi * 0.5 + (pi * 0.5) * intToFloat(@bi + 1) / intToFloat(cN);
-    let uj = cell 0;
-    while (@uj < uN) {
-      let p00 = ringPt(@uj, -halfH, phi0);
-      let p10 = ringPt(@uj + 1, -halfH, phi0);
-      let p11 = ringPt(@uj + 1, -halfH, phi1);
-      let p01 = ringPt(@uj, -halfH, phi1);
-      vecPush(tris, triFromVerts(p00, p10, p11));
-      if (@bi < cN - 1) vecPush(tris, triFromVerts(p00, p11, p01));
-      uj <- @uj + 1
-    };
-    bi <- @bi + 1
+  for () {
+    if (@bi < cN) {
+      let phi0 = pi * 0.5 + (pi * 0.5) * intToFloat(@bi) / intToFloat(cN);
+      let phi1 = pi * 0.5 + (pi * 0.5) * intToFloat(@bi + 1) / intToFloat(cN);
+      for (uj = 0) {
+        if (uj < uN) {
+          let p00 = ringPt(uj, -halfH, phi0);
+          let p10 = ringPt(uj + 1, -halfH, phi0);
+          let p11 = ringPt(uj + 1, -halfH, phi1);
+          let p01 = ringPt(uj, -halfH, phi1);
+          vecPush(tris, triFromVerts(p00, p10, p11));
+          if (@bi < cN - 1) vecPush(tris, triFromVerts(p00, p11, p01));
+          continue(uj + 1)
+        }
+      };
+      bi <- @bi + 1;
+      continue()
+    }
   };
   Mesh3 { name: "capsule", tris: tris }
 }
@@ -291,26 +304,27 @@ pub def syncRenderScene(w: World, label: String): RenderScene = {
   let ents = worldEntitiesSorted(w);
   let items: Vec RenderItem = vecNew();
   let n = vecLen(ents);
-  let i = cell 0;
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    if (e.active) {
-      let (col, acc) = colorForEntityTag(e.tag);
-      let hpR = if (e.hp > 0.0) clampFloat(e.hp / 100.0, 0.0, 1.0) else 0.0;
-      vecPush(items, RenderItem {
-        entityId: e.id,
-        tag: e.tag,
-        layer: e.layer,
-        transform: e.transform,
-        kind: drawKindFromCollider(e.localCollider),
-        color: col,
-        accent: acc,
-        hpRatio: hpR,
-        skeleton: None,
-        animClip: None,
-      })
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let e = vecAt(ents, i);
+      if (e.active) {
+        let (col, acc) = colorForEntityTag(e.tag);
+        let hpR = if (e.hp > 0.0) clampFloat(e.hp / 100.0, 0.0, 1.0) else 0.0;
+        vecPush(items, RenderItem {
+          entityId: e.id,
+          tag: e.tag,
+          layer: e.layer,
+          transform: e.transform,
+          kind: drawKindFromCollider(e.localCollider),
+          color: col,
+          accent: acc,
+          hpRatio: hpR,
+          skeleton: None,
+          animClip: None,
+        })
+      };
+      continue(i + 1)
+    }
   };
   RenderScene {
     tick: worldTick(w),
@@ -338,32 +352,37 @@ def fbNew(width: Int, height: Int): Framebuffer = {
   let rgba = bytesZeroed(w * h * 4);
   let depth: Vec Float = vecNew();
   let total = w * h;
-  let i = cell 0;
-  while (@i < total) {
-    vecPush(depth, 1.0e9);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < total) {
+      vecPush(depth, 1.0e9);
+      continue(i + 1)
+    }
   };
   Framebuffer { width: w, height: h, rgba: rgba, depth: depth }
 }
 
 def fbClearGradient(fb: Framebuffer, top: ColorRgb, bottom: ColorRgb): Void = {
   let y = cell 0;
-  while (@y < fb.height) {
-    let t = intToFloat(@y) / intToFloat(if (fb.height > 1) fb.height - 1 else 1);
-    let c = rgbLerp(top, bottom, t);
-    let rb = floatToByte(c.r);
-    let gb = floatToByte(c.g);
-    let bb = floatToByte(c.b);
-    let x = cell 0;
-    while (@x < fb.width) {
-      let off = pixelOffsetRgba(@x, @y, fb.width, fb.height);
-      bytesSet(fb.rgba, off, rb);
-      bytesSet(fb.rgba, off + 1, gb);
-      bytesSet(fb.rgba, off + 2, bb);
-      bytesSet(fb.rgba, off + 3, 255);
-      x <- @x + 1
-    };
-    y <- @y + 1
+  for () {
+    if (@y < fb.height) {
+      let t = intToFloat(@y) / intToFloat(if (fb.height > 1) fb.height - 1 else 1);
+      let c = rgbLerp(top, bottom, t);
+      let rb = floatToByte(c.r);
+      let gb = floatToByte(c.g);
+      let bb = floatToByte(c.b);
+      for (x = 0) {
+        if (x < fb.width) {
+          let off = pixelOffsetRgba(x, @y, fb.width, fb.height);
+          bytesSet(fb.rgba, off, rb);
+          bytesSet(fb.rgba, off + 1, gb);
+          bytesSet(fb.rgba, off + 2, bb);
+          bytesSet(fb.rgba, off + 3, 255);
+          continue(x + 1)
+        }
+      };
+      y <- @y + 1;
+      continue()
+    }
   }
 }
 
@@ -411,14 +430,18 @@ def fbFillRect(fb: Framebuffer, x0: Int, y0: Int, x1: Int, y1: Int, c: ColorRgb,
   let sy = clampSpanBound(y0, fb.height);
   let ey = clampSpanBound(y1, fb.height);
   let y = cell sy;
-  while (@y < ey) {
-    let x = cell sx;
-    while (@x < ex) {
-      if (alpha255 >= 255) fbSetPixel(fb, @x, @y, c)
-      else fbBlendPixel(fb, @x, @y, c, alpha255);
-      x <- @x + 1
-    };
-    y <- @y + 1
+  for () {
+    if (@y < ey) {
+      for (x = sx) {
+        if (x < ex) {
+          if (alpha255 >= 255) fbSetPixel(fb, x, @y, c)
+          else fbBlendPixel(fb, x, @y, c, alpha255);
+          continue(x + 1)
+        }
+      };
+      y <- @y + 1;
+      continue()
+    }
   }
 }
 
@@ -437,18 +460,22 @@ def fbFillCircle(fb: Framebuffer, cx: Float, cy: Float, r: Float, c: ColorRgb, a
   let ey = clampSpanBound(floatToInt(floor(cy + rad + 1.0)), fb.height);
   let r2 = rad * rad;
   let y = cell sy;
-  while (@y < ey) {
-    let dy = (intToFloat(@y) + 0.5) - cy;
-    let x = cell sx;
-    while (@x < ex) {
-      let dx = (intToFloat(@x) + 0.5) - cx;
-      if (dx * dx + dy * dy <= r2) {
-        if (alpha255 >= 255) fbSetPixel(fb, @x, @y, c)
-        else fbBlendPixel(fb, @x, @y, c, alpha255)
+  for () {
+    if (@y < ey) {
+      let dy = (intToFloat(@y) + 0.5) - cy;
+      for (x = sx) {
+        if (x < ex) {
+          let dx = (intToFloat(x) + 0.5) - cx;
+          if (dx * dx + dy * dy <= r2) {
+            if (alpha255 >= 255) fbSetPixel(fb, x, @y, c)
+            else fbBlendPixel(fb, x, @y, c, alpha255)
+          };
+          continue(x + 1)
+        }
       };
-      x <- @x + 1
-    };
-    y <- @y + 1
+      y <- @y + 1;
+      continue()
+    }
   }
 }
 
@@ -459,14 +486,15 @@ def fbDrawLine(fb: Framebuffer, x0: Int, y0: Int, x1: Int, y1: Int, c: ColorRgb,
   if (steps <= 0) {
     fbBlendPixel(fb, x0, y0, c, alpha255)
   } else {
-    let i = cell 0;
-    while (@i <= steps) {
-      let t = intToFloat(@i) / intToFloat(steps);
-      let px = floatToInt(intToFloat(x0) + intToFloat(x1 - x0) * t + 0.5);
-      let py = floatToInt(intToFloat(y0) + intToFloat(y1 - y0) * t + 0.5);
-      if (alpha255 >= 255) fbSetPixel(fb, px, py, c)
-      else fbBlendPixel(fb, px, py, c, alpha255);
-      i <- @i + 1
+    for (i = 0) {
+      if (i <= steps) {
+        let t = intToFloat(i) / intToFloat(steps);
+        let px = floatToInt(intToFloat(x0) + intToFloat(x1 - x0) * t + 0.5);
+        let py = floatToInt(intToFloat(y0) + intToFloat(y1 - y0) * t + 0.5);
+        if (alpha255 >= 255) fbSetPixel(fb, px, py, c)
+        else fbBlendPixel(fb, px, py, c, alpha255);
+        continue(i + 1)
+      }
     }
   }
 }
@@ -479,14 +507,15 @@ def fbDrawLineDepth(
 ): Void = {
   let steps = floatToInt(maxF(abs(x1 - x0), abs(y1 - y0)));
   if (steps > 0 && steps < 4096) {
-    let i = cell 0;
-    while (@i <= steps) {
-      let t = intToFloat(@i) / intToFloat(steps);
-      let px = floatToInt(x0 + (x1 - x0) * t + 0.5);
-      let py = floatToInt(y0 + (y1 - y0) * t + 0.5);
-      let pz = z0 + (z1 - z0) * t;
-      fbWriteDepthPixel(fb, px, py, pz, c);
-      i <- @i + 1
+    for (i = 0) {
+      if (i <= steps) {
+        let t = intToFloat(i) / intToFloat(steps);
+        let px = floatToInt(x0 + (x1 - x0) * t + 0.5);
+        let py = floatToInt(y0 + (y1 - y0) * t + 0.5);
+        let pz = z0 + (z1 - z0) * t;
+        fbWriteDepthPixel(fb, px, py, pz, c);
+        continue(i + 1)
+      }
     }
   }
 }
@@ -530,24 +559,28 @@ def fbDrawTri3d(
         let maxY = clampSpanBound(floatToInt(floor(maxF(pa.y, maxF(pb.y, pc.y)) + 1.0)), fb.height);
         let invArea = 1.0 / area;
         let y = cell minY;
-        while (@y < maxY) {
-          let py = intToFloat(@y) + 0.5;
-          let x = cell minX;
-          while (@x < maxX) {
-            let px = intToFloat(@x) + 0.5;
-            let e0 = edge2(pb.x, pb.y, pc.x, pc.y, px, py);
-            let e1 = edge2(pc.x, pc.y, pa.x, pa.y, px, py);
-            let e2 = edge2(pa.x, pa.y, pb.x, pb.y, px, py);
-            if (edgeInsideTri(e0, e1, e2)) {
-              let w0 = e0 * invArea;
-              let w1 = e1 * invArea;
-              let w2 = e2 * invArea;
-              let z = w0 * pa.depth + w1 * pb.depth + w2 * pc.depth;
-              fbWriteDepthPixel(fb, @x, @y, z, shaded)
+        for () {
+          if (@y < maxY) {
+            let py = intToFloat(@y) + 0.5;
+            for (x = minX) {
+              if (x < maxX) {
+                let px = intToFloat(x) + 0.5;
+                let e0 = edge2(pb.x, pb.y, pc.x, pc.y, px, py);
+                let e1 = edge2(pc.x, pc.y, pa.x, pa.y, px, py);
+                let e2 = edge2(pa.x, pa.y, pb.x, pb.y, px, py);
+                if (edgeInsideTri(e0, e1, e2)) {
+                  let w0 = e0 * invArea;
+                  let w1 = e1 * invArea;
+                  let w2 = e2 * invArea;
+                  let z = w0 * pa.depth + w1 * pb.depth + w2 * pc.depth;
+                  fbWriteDepthPixel(fb, x, @y, z, shaded)
+                };
+                continue(x + 1)
+              }
             };
-            x <- @x + 1
-          };
-          y <- @y + 1
+            y <- @y + 1;
+            continue()
+          }
         };
         true
       }
@@ -566,17 +599,18 @@ def drawMesh3d(
 ): Int = {
   let n = vecLen(mesh.tris);
   let drawn = cell 0;
-  let i = cell 0;
-  while (@i < n) {
-    let tri = vecAt(mesh.tris, @i);
-    let wa = transformPoint(tr, tri.a);
-    let wb = transformPoint(tr, tri.b);
-    let wc = transformPoint(tr, tri.c);
-    let wn = normalize3(quatRotateVec3(tr.rot, tri.normal));
-    if (fbDrawTri3d(fb, cam, lighting, wa, wb, wc, wn, baseColor, doubleSided)) {
-      drawn <- @drawn + 1
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let tri = vecAt(mesh.tris, i);
+      let wa = transformPoint(tr, tri.a);
+      let wb = transformPoint(tr, tri.b);
+      let wc = transformPoint(tr, tri.c);
+      let wn = normalize3(quatRotateVec3(tr.rot, tri.normal));
+      if (fbDrawTri3d(fb, cam, lighting, wa, wb, wc, wn, baseColor, doubleSided)) {
+        drawn <- @drawn + 1
+      };
+      continue(i + 1)
+    }
   };
   @drawn
 }
@@ -593,20 +627,22 @@ def drawHudStrip(fb: Framebuffer, tick: Int, itemCount: Int, modeTag: String): V
   fbFillRect(fb, 6, 3, 28, barH - 3, badgeCol, 255);
   // Subtle tick progress pulses
   let pulseCount = (tick % 16) + 1;
-  let p = cell 0;
-  while (@p < pulseCount && 38 + @p * 6 < fb.width - 60) {
-    fbFillRect(fb, 38 + @p * 6, 5, 42 + @p * 6, barH - 5, rgb(0.75, 0.83, 0.92), 230);
-    p <- @p + 1
+  for (p = 0) {
+    if (p < pulseCount && 38 + p * 6 < fb.width - 60) {
+      fbFillRect(fb, 38 + p * 6, 5, 42 + p * 6, barH - 5, rgb(0.75, 0.83, 0.92), 230);
+      continue(p + 1)
+    }
   };
   // Entity count indicator ticks on right
   let eMax = if (itemCount > 12) 12 else itemCount;
-  let e = cell 0;
-  while (@e < eMax) {
-    let rx = fb.width - 10 - @e * 5;
-    if (rx > 40) {
-      fbFillRect(fb, rx - 3, 5, rx, barH - 5, rgb(0.52, 0.78, 0.64), 240)
-    };
-    e <- @e + 1
+  for (e = 0) {
+    if (e < eMax) {
+      let rx = fb.width - 10 - e * 5;
+      if (rx > 40) {
+        fbFillRect(fb, rx - 3, 5, rx, barH - 5, rgb(0.52, 0.78, 0.64), 240)
+      };
+      continue(e + 1)
+    }
   }
 }
 
@@ -620,75 +656,78 @@ def render2dPass(fb: Framebuffer, scene: RenderScene, cam: Camera, lighting: Sce
   if (scene.showGrid) {
     let gridCol = rgb(0.83, 0.86, 0.90);
     let axisCol = rgb(0.68, 0.73, 0.80);
-    let gx = cell -16;
-    while (@gx <= 16) {
-      let p0 = cameraProjectPoint(cam, vec3(intToFloat(@gx), -16.0, 0.0), fb.width, fb.height);
-      let p1 = cameraProjectPoint(cam, vec3(intToFloat(@gx), 16.0, 0.0), fb.width, fb.height);
-      fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y),
-        if (@gx == 0) axisCol else gridCol, 220);
-      gx <- @gx + 2
+    for (gx = -16) {
+      if (gx <= 16) {
+        let p0 = cameraProjectPoint(cam, vec3(intToFloat(gx), -16.0, 0.0), fb.width, fb.height);
+        let p1 = cameraProjectPoint(cam, vec3(intToFloat(gx), 16.0, 0.0), fb.width, fb.height);
+        fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y),
+          if (gx == 0) axisCol else gridCol, 220);
+        continue(gx + 2)
+      }
     };
-    let gy = cell -16;
-    while (@gy <= 16) {
-      let p0 = cameraProjectPoint(cam, vec3(-16.0, intToFloat(@gy), 0.0), fb.width, fb.height);
-      let p1 = cameraProjectPoint(cam, vec3(16.0, intToFloat(@gy), 0.0), fb.width, fb.height);
-      fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y),
-        if (@gy == 0) axisCol else gridCol, 220);
-      gy <- @gy + 2
+    for (gy = -16) {
+      if (gy <= 16) {
+        let p0 = cameraProjectPoint(cam, vec3(-16.0, intToFloat(gy), 0.0), fb.width, fb.height);
+        let p1 = cameraProjectPoint(cam, vec3(16.0, intToFloat(gy), 0.0), fb.width, fb.height);
+        fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y),
+          if (gy == 0) axisCol else gridCol, 220);
+        continue(gy + 2)
+      }
     }
   };
 
   let drawn = cell 0;
   let n = vecLen(scene.items);
-  let i = cell 0;
-  while (@i < n) {
-    let item = vecAt(scene.items, @i);
-    let pos = item.transform.pos;
-    let center = cameraProjectPoint(cam, pos, fb.width, fb.height);
-    let (hw, hh) = match item.kind {
-      DrawSpriteRect { halfW, halfH } -> (halfW, halfH),
-      DrawSpriteCircle { radius } -> (radius, radius),
-      DrawMeshBox { hx, hy, hz: _ } -> (hx, hy),
-      DrawMeshSphere { radius } -> (radius, radius),
-      DrawMeshCapsule { halfH, radius } -> (radius, halfH + radius),
-      DrawMeshPlane { hx, hz } -> (hx, hz),
-    };
-    let pMin = cameraProjectPoint(cam, vec3(pos.x - hw, pos.y - hh, pos.z), fb.width, fb.height);
-    let pMax = cameraProjectPoint(cam, vec3(pos.x + hw, pos.y + hh, pos.z), fb.width, fb.height);
-    let sx0 = floatToInt(minF(pMin.x, pMax.x));
-    let sx1 = floatToInt(maxF(pMin.x, pMax.x));
-    let sy0 = floatToInt(minF(pMin.y, pMax.y));
-    let sy1 = floatToInt(maxF(pMin.y, pMax.y));
-    let radPx = maxF(3.0, abs(pMax.x - pMin.x) * 0.5);
-    match item.kind {
-      DrawSpriteCircle { radius: _ } -> {
-        fbFillCircle(fb, center.x + 2.0, center.y + 3.0, radPx, rgb(0.20, 0.24, 0.30), 48);
-        fbFillCircle(fb, center.x, center.y, radPx, item.color, 255);
-        fbFillCircle(fb, center.x - radPx * 0.22, center.y - radPx * 0.22, radPx * 0.42, item.accent, 90)
-      },
-      DrawMeshSphere { radius: _ } -> {
-        fbFillCircle(fb, center.x + 2.0, center.y + 3.0, radPx, rgb(0.20, 0.24, 0.30), 48);
-        fbFillCircle(fb, center.x, center.y, radPx, item.color, 255)
-      },
-      _ -> {
-        fbFillRect(fb, sx0 + 2, sy0 + 3, sx1 + 2, sy1 + 3, rgb(0.20, 0.24, 0.30), 44);
-        fbFillRect(fb, sx0, sy0, sx1, sy1, item.color, 255);
-        fbStrokeRect(fb, sx0, sy0, sx1, sy1, rgbLerp(item.color, rgb(0.10, 0.14, 0.20), 0.38))
-      },
-    };
-    // Facing tick
-    let fwd = quatRotateVec3(item.transform.rot, vec3(hw * 0.85, 0.0, 0.0));
-    let pFwd = cameraProjectPoint(cam, pos + fwd, fb.width, fb.height);
-    fbDrawLine(fb, floatToInt(center.x), floatToInt(center.y), floatToInt(pFwd.x), floatToInt(pFwd.y), item.accent, 230);
-    // Subtle HP bar above entity
-    if (item.hpRatio > 0.0 && item.hpRatio < 1.0 && sx1 - sx0 >= 8) {
-      let bw = sx1 - sx0;
-      let fw = floatToInt(intToFloat(bw) * item.hpRatio);
-      fbFillRect(fb, sx0, sy0 - 5, sx1, sy0 - 2, rgb(0.18, 0.20, 0.24), 210);
-      fbFillRect(fb, sx0, sy0 - 5, sx0 + fw, sy0 - 2, rgb(0.26, 0.72, 0.44), 255)
-    };
-    drawn <- @drawn + 1;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let item = vecAt(scene.items, i);
+      let pos = item.transform.pos;
+      let center = cameraProjectPoint(cam, pos, fb.width, fb.height);
+      let (hw, hh) = match item.kind {
+        DrawSpriteRect { halfW, halfH } -> (halfW, halfH),
+        DrawSpriteCircle { radius } -> (radius, radius),
+        DrawMeshBox { hx, hy, hz: _ } -> (hx, hy),
+        DrawMeshSphere { radius } -> (radius, radius),
+        DrawMeshCapsule { halfH, radius } -> (radius, halfH + radius),
+        DrawMeshPlane { hx, hz } -> (hx, hz),
+      };
+      let pMin = cameraProjectPoint(cam, vec3(pos.x - hw, pos.y - hh, pos.z), fb.width, fb.height);
+      let pMax = cameraProjectPoint(cam, vec3(pos.x + hw, pos.y + hh, pos.z), fb.width, fb.height);
+      let sx0 = floatToInt(minF(pMin.x, pMax.x));
+      let sx1 = floatToInt(maxF(pMin.x, pMax.x));
+      let sy0 = floatToInt(minF(pMin.y, pMax.y));
+      let sy1 = floatToInt(maxF(pMin.y, pMax.y));
+      let radPx = maxF(3.0, abs(pMax.x - pMin.x) * 0.5);
+      match item.kind {
+        DrawSpriteCircle { radius: _ } -> {
+          fbFillCircle(fb, center.x + 2.0, center.y + 3.0, radPx, rgb(0.20, 0.24, 0.30), 48);
+          fbFillCircle(fb, center.x, center.y, radPx, item.color, 255);
+          fbFillCircle(fb, center.x - radPx * 0.22, center.y - radPx * 0.22, radPx * 0.42, item.accent, 90)
+        },
+        DrawMeshSphere { radius: _ } -> {
+          fbFillCircle(fb, center.x + 2.0, center.y + 3.0, radPx, rgb(0.20, 0.24, 0.30), 48);
+          fbFillCircle(fb, center.x, center.y, radPx, item.color, 255)
+        },
+        _ -> {
+          fbFillRect(fb, sx0 + 2, sy0 + 3, sx1 + 2, sy1 + 3, rgb(0.20, 0.24, 0.30), 44);
+          fbFillRect(fb, sx0, sy0, sx1, sy1, item.color, 255);
+          fbStrokeRect(fb, sx0, sy0, sx1, sy1, rgbLerp(item.color, rgb(0.10, 0.14, 0.20), 0.38))
+        },
+      };
+      // Facing tick
+      let fwd = quatRotateVec3(item.transform.rot, vec3(hw * 0.85, 0.0, 0.0));
+      let pFwd = cameraProjectPoint(cam, pos + fwd, fb.width, fb.height);
+      fbDrawLine(fb, floatToInt(center.x), floatToInt(center.y), floatToInt(pFwd.x), floatToInt(pFwd.y), item.accent, 230);
+      // Subtle HP bar above entity
+      if (item.hpRatio > 0.0 && item.hpRatio < 1.0 && sx1 - sx0 >= 8) {
+        let bw = sx1 - sx0;
+        let fw = floatToInt(intToFloat(bw) * item.hpRatio);
+        fbFillRect(fb, sx0, sy0 - 5, sx1, sy0 - 2, rgb(0.18, 0.20, 0.24), 210);
+        fbFillRect(fb, sx0, sy0 - 5, sx0 + fw, sy0 - 2, rgb(0.26, 0.72, 0.44), 255)
+      };
+      drawn <- @drawn + 1;
+      continue(i + 1)
+    }
   };
   if (scene.showHudStrip) drawHudStrip(fb, scene.tick, n, "2d");
   @drawn
@@ -698,87 +737,98 @@ def render25dPass(fb: Framebuffer, scene: RenderScene, cam: Camera, lighting: Sc
   fbClearGradient(fb, lighting.bgTop, lighting.bgBottom);
   if (scene.showGrid) {
     let gridCol = rgb(0.80, 0.84, 0.88);
-    let gx = cell -16;
-    while (@gx <= 16) {
-      let p0 = cameraProjectPoint(cam, vec3(intToFloat(@gx), -16.0, 0.0), fb.width, fb.height);
-      let p1 = cameraProjectPoint(cam, vec3(intToFloat(@gx), 16.0, 0.0), fb.width, fb.height);
-      fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y), gridCol, 220);
-      gx <- @gx + 2
+    for (gx = -16) {
+      if (gx <= 16) {
+        let p0 = cameraProjectPoint(cam, vec3(intToFloat(gx), -16.0, 0.0), fb.width, fb.height);
+        let p1 = cameraProjectPoint(cam, vec3(intToFloat(gx), 16.0, 0.0), fb.width, fb.height);
+        fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y), gridCol, 220);
+        continue(gx + 2)
+      }
     };
-    let gy = cell -16;
-    while (@gy <= 16) {
-      let p0 = cameraProjectPoint(cam, vec3(-16.0, intToFloat(@gy), 0.0), fb.width, fb.height);
-      let p1 = cameraProjectPoint(cam, vec3(16.0, intToFloat(@gy), 0.0), fb.width, fb.height);
-      fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y), gridCol, 220);
-      gy <- @gy + 2
+    for (gy = -16) {
+      if (gy <= 16) {
+        let p0 = cameraProjectPoint(cam, vec3(-16.0, intToFloat(gy), 0.0), fb.width, fb.height);
+        let p1 = cameraProjectPoint(cam, vec3(16.0, intToFloat(gy), 0.0), fb.width, fb.height);
+        fbDrawLine(fb, floatToInt(p0.x), floatToInt(p0.y), floatToInt(p1.x), floatToInt(p1.y), gridCol, 220);
+        continue(gy + 2)
+      }
     }
   };
 
   // Painter's depth-sort (back-to-front by layer asc, y desc, z asc).
   let n = vecLen(scene.items);
   let order: Vec Int = vecNew();
-  let k = cell 0;
-  while (@k < n) { vecPush(order, @k); k <- @k + 1 };
+  for (k = 0) {
+    if (k < n) {
+      vecPush(order, k);
+      continue(k + 1)
+    }
+  };
   let a = cell 0;
-  while (@a < n) {
-    let b = cell (@a + 1);
-    while (@b < n) {
-      let ia = vecAt(order, @a);
-      let ib = vecAt(order, @b);
-      let ea = vecAt(scene.items, ia);
-      let eb = vecAt(scene.items, ib);
-      let swap = if (eb.layer != ea.layer) {
-        eb.layer < ea.layer
-      } else if (eb.transform.pos.y != ea.transform.pos.y) {
-        eb.transform.pos.y > ea.transform.pos.y
-      } else {
-        eb.transform.pos.z < ea.transform.pos.z
+  for () {
+    if (@a < n) {
+      for (b = (@a + 1)) {
+        if (b < n) {
+          let ia = vecAt(order, @a);
+          let ib = vecAt(order, b);
+          let ea = vecAt(scene.items, ia);
+          let eb = vecAt(scene.items, ib);
+          let swap = if (eb.layer != ea.layer) {
+            eb.layer < ea.layer
+          } else if (eb.transform.pos.y != ea.transform.pos.y) {
+            eb.transform.pos.y > ea.transform.pos.y
+          } else {
+            eb.transform.pos.z < ea.transform.pos.z
+          };
+          if (swap) {
+            vecSet(order, @a, ib);
+            vecSet(order, b, ia)
+          };
+          continue(b + 1)
+        }
       };
-      if (swap) {
-        vecSet(order, @a, ib);
-        vecSet(order, @b, ia)
-      };
-      b <- @b + 1
-    };
-    a <- @a + 1
+      a <- @a + 1;
+      continue()
+    }
   };
 
   let drawn = cell 0;
-  let i = cell 0;
-  while (@i < n) {
-    let item = vecAt(scene.items, vecAt(order, @i));
-    let pos = item.transform.pos;
-    let ground = cameraProjectPoint(cam, vec3(pos.x, pos.y, 0.0), fb.width, fb.height);
-    let center = cameraProjectPoint(cam, pos, fb.width, fb.height);
-    let (hw, hh) = match item.kind {
-      DrawSpriteRect { halfW, halfH } -> (halfW, halfH),
-      DrawSpriteCircle { radius } -> (radius, radius),
-      DrawMeshBox { hx, hy, hz: _ } -> (hx, hy),
-      DrawMeshSphere { radius } -> (radius, radius),
-      DrawMeshCapsule { halfH, radius } -> (radius, halfH + radius),
-      DrawMeshPlane { hx, hz } -> (hx, hz),
-    };
-    let pMin = cameraProjectPoint(cam, vec3(pos.x - hw, pos.y - hh, pos.z), fb.width, fb.height);
-    let pMax = cameraProjectPoint(cam, vec3(pos.x + hw, pos.y + hh, pos.z), fb.width, fb.height);
-    let sx0 = floatToInt(minF(pMin.x, pMax.x));
-    let sx1 = floatToInt(maxF(pMin.x, pMax.x));
-    let sy0 = floatToInt(minF(pMin.y, pMax.y));
-    let sy1 = floatToInt(maxF(pMin.y, pMax.y));
-    // Contact shadow & vertical drop line only for elevated entities (`pos.z > 0.05`)
-    if (pos.z > 0.05) {
-      let shadowR = maxF(5.0, minF(36.0, abs(pMax.x - pMin.x) * 0.45));
-      fbFillCircle(fb, ground.x, ground.y, shadowR, rgb(0.14, 0.18, 0.24), 56);
-      fbDrawLine(fb, floatToInt(ground.x), floatToInt(ground.y), floatToInt(center.x), floatToInt(center.y), rgb(0.45, 0.50, 0.58), 110)
-    };
-    // Extruded front face + bright top cap
-    let sideCol = rgbLerp(item.color, rgb(0.12, 0.15, 0.20), 0.28);
-    let topCol = rgbLerp(item.color, rgb(1.0, 1.0, 1.0), 0.18);
-    let capH = maxF(4.0, intToFloat(sy1 - sy0) * 0.45);
-    fbFillRect(fb, sx0, sy0 + floatToInt(capH * 0.5), sx1, sy1, sideCol, 255);
-    fbFillRect(fb, sx0, sy0, sx1, sy0 + floatToInt(capH), topCol, 255);
-    fbStrokeRect(fb, sx0, sy0, sx1, sy1, rgbLerp(item.color, rgb(0.10, 0.13, 0.18), 0.45));
-    drawn <- @drawn + 1;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let item = vecAt(scene.items, vecAt(order, i));
+      let pos = item.transform.pos;
+      let ground = cameraProjectPoint(cam, vec3(pos.x, pos.y, 0.0), fb.width, fb.height);
+      let center = cameraProjectPoint(cam, pos, fb.width, fb.height);
+      let (hw, hh) = match item.kind {
+        DrawSpriteRect { halfW, halfH } -> (halfW, halfH),
+        DrawSpriteCircle { radius } -> (radius, radius),
+        DrawMeshBox { hx, hy, hz: _ } -> (hx, hy),
+        DrawMeshSphere { radius } -> (radius, radius),
+        DrawMeshCapsule { halfH, radius } -> (radius, halfH + radius),
+        DrawMeshPlane { hx, hz } -> (hx, hz),
+      };
+      let pMin = cameraProjectPoint(cam, vec3(pos.x - hw, pos.y - hh, pos.z), fb.width, fb.height);
+      let pMax = cameraProjectPoint(cam, vec3(pos.x + hw, pos.y + hh, pos.z), fb.width, fb.height);
+      let sx0 = floatToInt(minF(pMin.x, pMax.x));
+      let sx1 = floatToInt(maxF(pMin.x, pMax.x));
+      let sy0 = floatToInt(minF(pMin.y, pMax.y));
+      let sy1 = floatToInt(maxF(pMin.y, pMax.y));
+      // Contact shadow & vertical drop line only for elevated entities (`pos.z > 0.05`)
+      if (pos.z > 0.05) {
+        let shadowR = maxF(5.0, minF(36.0, abs(pMax.x - pMin.x) * 0.45));
+        fbFillCircle(fb, ground.x, ground.y, shadowR, rgb(0.14, 0.18, 0.24), 56);
+        fbDrawLine(fb, floatToInt(ground.x), floatToInt(ground.y), floatToInt(center.x), floatToInt(center.y), rgb(0.45, 0.50, 0.58), 110)
+      };
+      // Extruded front face + bright top cap
+      let sideCol = rgbLerp(item.color, rgb(0.12, 0.15, 0.20), 0.28);
+      let topCol = rgbLerp(item.color, rgb(1.0, 1.0, 1.0), 0.18);
+      let capH = maxF(4.0, intToFloat(sy1 - sy0) * 0.45);
+      fbFillRect(fb, sx0, sy0 + floatToInt(capH * 0.5), sx1, sy1, sideCol, 255);
+      fbFillRect(fb, sx0, sy0, sx1, sy0 + floatToInt(capH), topCol, 255);
+      fbStrokeRect(fb, sx0, sy0, sx1, sy1, rgbLerp(item.color, rgb(0.10, 0.13, 0.18), 0.45));
+      drawn <- @drawn + 1;
+      continue(i + 1)
+    }
   };
   if (scene.showHudStrip) drawHudStrip(fb, scene.tick, n, "25d");
   @drawn
@@ -792,63 +842,68 @@ def render3dPass(fb: Framebuffer, scene: RenderScene, cam: Camera, lighting: Sce
   let tileSize = 2.0;
   let halfTiles = 7;
   let tz = cell (-halfTiles);
-  while (@tz < halfTiles) {
-    let tx = cell (-halfTiles);
-    while (@tx < halfTiles) {
-      let x0 = intToFloat(@tx) * tileSize;
-      let z0 = intToFloat(@tz) * tileSize;
-      let isEven = ((@tx + @tz) & 1) == 0;
-      let tileCol = if (isEven) rgb(0.84, 0.87, 0.90) else rgb(0.76, 0.80, 0.85);
-      let p0 = vec3(x0, 0.0, z0);
-      let p1 = vec3(x0, 0.0, z0 + tileSize);
-      let p2 = vec3(x0 + tileSize, 0.0, z0 + tileSize);
-      let p3 = vec3(x0 + tileSize, 0.0, z0);
-      let up = vec3(0.0, 1.0, 0.0);
-      if (fbDrawTri3d(fb, cam, lighting, p0, p1, p2, up, tileCol, true)) drawn <- @drawn + 1;
-      if (fbDrawTri3d(fb, cam, lighting, p0, p2, p3, up, tileCol, true)) drawn <- @drawn + 1;
-      tx <- @tx + 1
-    };
-    tz <- @tz + 1
+  for () {
+    if (@tz < halfTiles) {
+      for (tx = (-halfTiles)) {
+        if (tx < halfTiles) {
+          let x0 = intToFloat(tx) * tileSize;
+          let z0 = intToFloat(@tz) * tileSize;
+          let isEven = ((tx + @tz) & 1) == 0;
+          let tileCol = if (isEven) rgb(0.84, 0.87, 0.90) else rgb(0.76, 0.80, 0.85);
+          let p0 = vec3(x0, 0.0, z0);
+          let p1 = vec3(x0, 0.0, z0 + tileSize);
+          let p2 = vec3(x0 + tileSize, 0.0, z0 + tileSize);
+          let p3 = vec3(x0 + tileSize, 0.0, z0);
+          let up = vec3(0.0, 1.0, 0.0);
+          if (fbDrawTri3d(fb, cam, lighting, p0, p1, p2, up, tileCol, true)) drawn <- @drawn + 1;
+          if (fbDrawTri3d(fb, cam, lighting, p0, p2, p3, up, tileCol, true)) drawn <- @drawn + 1;
+          continue(tx + 1)
+        }
+      };
+      tz <- @tz + 1;
+      continue()
+    }
   };
 
   // Draw every synced entity with procedural 3D geometry & optional AnimationClip offset.
   let n = vecLen(scene.items);
-  let i = cell 0;
-  while (@i < n) {
-    let item = vecAt(scene.items, @i);
-    let tr = match item.animClip {
-      Some(clip) -> {
-        let s = animSampleClip(clip, intToFloat(scene.tick) / 60.0);
-        Transform {
-          pos: item.transform.pos + s.posOffset,
-          rot: item.transform.rot,
-          scale: vec3(
-            item.transform.scale.x * s.scaleMul.x,
-            item.transform.scale.y * s.scaleMul.y,
-            item.transform.scale.z * s.scaleMul.z
-          ),
+  for (i = 0) {
+    if (i < n) {
+      let item = vecAt(scene.items, i);
+      let tr = match item.animClip {
+        Some(clip) -> {
+          let s = animSampleClip(clip, intToFloat(scene.tick) / 60.0);
+          Transform {
+            pos: item.transform.pos + s.posOffset,
+            rot: item.transform.rot,
+            scale: vec3(
+              item.transform.scale.x * s.scaleMul.x,
+              item.transform.scale.y * s.scaleMul.y,
+              item.transform.scale.z * s.scaleMul.z
+            ),
+          }
+        },
+        None -> item.transform,
+      };
+      // Ground contact line/shadow projection for elevated entities
+      if (tr.pos.y > 0.25) {
+        let pg = cameraProjectPoint(cam, vec3(tr.pos.x, 0.02, tr.pos.z), fb.width, fb.height);
+        let pc = cameraProjectPoint(cam, tr.pos, fb.width, fb.height);
+        if (pg.visible && pc.visible) {
+          fbDrawLineDepth(fb, pg.x, pg.y, pg.depth, pc.x, pc.y, pc.depth, rgb(0.42, 0.48, 0.56))
         }
-      },
-      None -> item.transform,
-    };
-    // Ground contact line/shadow projection for elevated entities
-    if (tr.pos.y > 0.25) {
-      let pg = cameraProjectPoint(cam, vec3(tr.pos.x, 0.02, tr.pos.z), fb.width, fb.height);
-      let pc = cameraProjectPoint(cam, tr.pos, fb.width, fb.height);
-      if (pg.visible && pc.visible) {
-        fbDrawLineDepth(fb, pg.x, pg.y, pg.depth, pc.x, pc.y, pc.depth, rgb(0.42, 0.48, 0.56))
-      }
-    };
-    let (mesh, doubleSided) = match item.kind {
-      DrawMeshBox { hx, hy, hz } -> (meshBox(hx, hy, hz), false),
-      DrawMeshSphere { radius } -> (meshSphere(radius, 12, 8), false),
-      DrawMeshCapsule { halfH, radius } -> (meshCapsule(halfH, radius, 12, 3), false),
-      DrawMeshPlane { hx, hz } -> (meshPlane(hx, hz), true),
-      DrawSpriteRect { halfW, halfH } -> (meshBox(halfW, halfH, 0.25), false),
-      DrawSpriteCircle { radius } -> (meshSphere(radius, 10, 6), false),
-    };
-    drawn <- @drawn + drawMesh3d(fb, cam, lighting, mesh, tr, item.color, doubleSided);
-    i <- @i + 1
+      };
+      let (mesh, doubleSided) = match item.kind {
+        DrawMeshBox { hx, hy, hz } -> (meshBox(hx, hy, hz), false),
+        DrawMeshSphere { radius } -> (meshSphere(radius, 12, 8), false),
+        DrawMeshCapsule { halfH, radius } -> (meshCapsule(halfH, radius, 12, 3), false),
+        DrawMeshPlane { hx, hz } -> (meshPlane(hx, hz), true),
+        DrawSpriteRect { halfW, halfH } -> (meshBox(halfW, halfH, 0.25), false),
+        DrawSpriteCircle { radius } -> (meshSphere(radius, 10, 6), false),
+      };
+      drawn <- @drawn + drawMesh3d(fb, cam, lighting, mesh, tr, item.color, doubleSided);
+      continue(i + 1)
+    }
   };
   if (scene.showHudStrip) drawHudStrip(fb, scene.tick, n, "3d");
   @drawn

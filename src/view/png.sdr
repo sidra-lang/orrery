@@ -76,20 +76,22 @@ def pushBe32(buf: Bytes, v: Int): Void = {
 
 def buildCrcTable(): Vec Int = {
   let tbl: Vec Int = vecNew();
-  let i = cell 0;
-  while (@i < 256) {
-    let c = cell @i;
-    let k = cell 0;
-    while (@k < 8) {
-      if ((@c & 1) != 0) {
-        c <- (@c >>> 1) ^ 3988292384 // 0xEDB88320
-      } else {
-        c <- @c >>> 1
+  for (i = 0) {
+    if (i < 256) {
+      let c = cell i;
+      for (k = 0) {
+        if (k < 8) {
+          if ((@c & 1) != 0) {
+            c <- (@c >>> 1) ^ 3988292384 // 0xEDB88320
+          } else {
+            c <- @c >>> 1
+          };
+          continue(k + 1)
+        }
       };
-      k <- @k + 1
-    };
-    vecPush(tbl, @c & 4294967295);
-    i <- @i + 1
+      vecPush(tbl, @c & 4294967295);
+      continue(i + 1)
+    }
   };
   tbl
 }
@@ -97,20 +99,22 @@ def buildCrcTable(): Vec Int = {
 def crc32Chunk(tbl: Vec Int, typeTag: String, payload: Bytes): Int = {
   let c = cell 4294967295; // 0xFFFFFFFF
   let tLen = strLen(typeTag);
-  let ti = cell 0;
-  while (@ti < tLen) {
-    let b = strByteAt(typeTag, @ti) & 255;
-    let idx = (@c ^ b) & 255;
-    c <- ((@c >>> 8) ^ vecAt(tbl, idx)) & 4294967295;
-    ti <- @ti + 1
+  for (ti = 0) {
+    if (ti < tLen) {
+      let b = strByteAt(typeTag, ti) & 255;
+      let idx = (@c ^ b) & 255;
+      c <- ((@c >>> 8) ^ vecAt(tbl, idx)) & 4294967295;
+      continue(ti + 1)
+    }
   };
   let dLen = bytesLen(payload);
-  let i = cell 0;
-  while (@i < dLen) {
-    let b = bytesGet(payload, @i) & 255;
-    let idx = (@c ^ b) & 255;
-    c <- ((@c >>> 8) ^ vecAt(tbl, idx)) & 4294967295;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < dLen) {
+      let b = bytesGet(payload, i) & 255;
+      let idx = (@c ^ b) & 255;
+      c <- ((@c >>> 8) ^ vecAt(tbl, idx)) & 4294967295;
+      continue(i + 1)
+    }
   };
   (@c ^ 4294967295) & 4294967295
 }
@@ -119,21 +123,23 @@ def adler32(payload: Bytes): Int = {
   let s1 = cell 1;
   let s2 = cell 0;
   let n = bytesLen(payload);
-  let i = cell 0;
-  while (@i < n) {
-    s1 <- (@s1 + (bytesGet(payload, @i) & 255)) % 65521;
-    s2 <- (@s2 + @s1) % 65521;
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      s1 <- (@s1 + (bytesGet(payload, i) & 255)) % 65521;
+      s2 <- (@s2 + @s1) % 65521;
+      continue(i + 1)
+    }
   };
   ((@s2 << 16) | @s1) & 4294967295
 }
 
 def writePngChunk(out: Bytes, tbl: Vec Int, typeTag: String, payload: Bytes): Void = {
   pushBe32(out, bytesLen(payload));
-  let i = cell 0;
-  while (@i < 4) {
-    bytesPushByte(out, strByteAt(typeTag, @i));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 4) {
+      bytesPushByte(out, strByteAt(typeTag, i));
+      continue(i + 1)
+    }
   };
   bytesPushBytes(out, payload);
   pushBe32(out, crc32Chunk(tbl, typeTag, payload))
@@ -152,18 +158,20 @@ pub def encodeRgbaPng(rgba: Bytes, width: Int, height: Int): Bytes = {
 
   // Build filtered scanlines (filter type 0 = None for exact deterministic output).
   let raw = bytesZeroed(rawLen);
-  let y = cell 0;
-  while (@y < h) {
-    let dstRow = @y * (rowBytes + 1);
-    bytesSet(raw, dstRow, 0);
-    let srcRow = @y * rowBytes;
-    let x = cell 0;
-    while (@x < rowBytes) {
-      let b = if (srcRow + @x < bytesLen(rgba)) bytesGet(rgba, srcRow + @x) else 0;
-      bytesSet(raw, dstRow + 1 + @x, clampByte(b));
-      x <- @x + 1
-    };
-    y <- @y + 1
+  for (y = 0) {
+    if (y < h) {
+      let dstRow = y * (rowBytes + 1);
+      bytesSet(raw, dstRow, 0);
+      let srcRow = y * rowBytes;
+      for (x = 0) {
+        if (x < rowBytes) {
+          let b = if (srcRow + x < bytesLen(rgba)) bytesGet(rgba, srcRow + x) else 0;
+          bytesSet(raw, dstRow + 1 + x, clampByte(b));
+          continue(x + 1)
+        }
+      };
+      continue(y + 1)
+    }
   };
 
   // Wrap raw scanlines in zlib (CMF=0x78, FLG=0x01) + RFC 1951 stored deflate blocks.
@@ -171,20 +179,24 @@ pub def encodeRgbaPng(rgba: Bytes, width: Int, height: Int): Bytes = {
   bytesPushByte(idat, 120); // 0x78: DEFLATE, 32K window
   bytesPushByte(idat, 1); // 0x01: FCHECK valid, no dict, fastest
   let off = cell 0;
-  while (@off < rawLen) {
-    let rem = rawLen - @off;
-    let safeRem = if (rem > 100000000) 100000000 else rem;
-    let blockLen = zlibStoredBlockLen(safeRem);
-    let isFinal = (@off + blockLen) >= rawLen;
-    bytesPushByte(idat, if (isFinal) 1 else 0);
-    pushLe16(idat, blockLen);
-    pushLe16(idat, (blockLen ^ 65535) & 65535);
-    let j = cell 0;
-    while (@j < blockLen) {
-      bytesPushByte(idat, bytesGet(raw, @off + @j));
-      j <- @j + 1
-    };
-    off <- @off + blockLen
+  for () {
+    if (@off < rawLen) {
+      let rem = rawLen - @off;
+      let safeRem = if (rem > 100000000) 100000000 else rem;
+      let blockLen = zlibStoredBlockLen(safeRem);
+      let isFinal = (@off + blockLen) >= rawLen;
+      bytesPushByte(idat, if (isFinal) 1 else 0);
+      pushLe16(idat, blockLen);
+      pushLe16(idat, (blockLen ^ 65535) & 65535);
+      for (j = 0) {
+        if (j < blockLen) {
+          bytesPushByte(idat, bytesGet(raw, @off + j));
+          continue(j + 1)
+        }
+      };
+      off <- @off + blockLen;
+      continue()
+    }
   };
   pushBe32(idat, adler32(raw));
 
@@ -219,21 +231,22 @@ pub def encodeBase64(payload: Bytes): String = {
   let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   let n = bytesLen(payload);
   let out = bytesNew();
-  let i = cell 0;
-  while (@i < n) {
-    let b0 = bytesGet(payload, @i);
-    let has1 = (@i + 1) < n;
-    let has2 = (@i + 2) < n;
-    let b1 = if (has1) bytesGet(payload, @i + 1) else 0;
-    let b2 = if (has2) bytesGet(payload, @i + 2) else 0;
-    let triple = (b0 << 16) | (b1 << 8) | b2;
-    bytesPushByte(out, strByteAt(alphabet, (triple >>> 18) & 63));
-    bytesPushByte(out, strByteAt(alphabet, (triple >>> 12) & 63));
-    if (has1) bytesPushByte(out, strByteAt(alphabet, (triple >>> 6) & 63))
-    else bytesPushByte(out, 61); // '='
-    if (has2) bytesPushByte(out, strByteAt(alphabet, triple & 63))
-    else bytesPushByte(out, 61); // '='
-    i <- @i + 3
+  for (i = 0) {
+    if (i < n) {
+      let b0 = bytesGet(payload, i);
+      let has1 = (i + 1) < n;
+      let has2 = (i + 2) < n;
+      let b1 = if (has1) bytesGet(payload, i + 1) else 0;
+      let b2 = if (has2) bytesGet(payload, i + 2) else 0;
+      let triple = (b0 << 16) | (b1 << 8) | b2;
+      bytesPushByte(out, strByteAt(alphabet, (triple >>> 18) & 63));
+      bytesPushByte(out, strByteAt(alphabet, (triple >>> 12) & 63));
+      if (has1) bytesPushByte(out, strByteAt(alphabet, (triple >>> 6) & 63))
+      else bytesPushByte(out, 61); // '='
+      if (has2) bytesPushByte(out, strByteAt(alphabet, triple & 63))
+      else bytesPushByte(out, 61);
+      continue(i + 3)
+    }
   };
   std.bytes.bytesToString(out)
 }

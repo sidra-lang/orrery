@@ -244,27 +244,28 @@ def makeCylinderTemplate(segs: Int): TemplateMesh = {
   let r = 0.5;
   let h = 0.5;
   let topC = tplAddVert(m, 0.0, h, 0.0, 0.0, 1.0, 0.0);
-  let i = cell 0;
-  while (@i < segs) {
-    let a0 = tau * intToFloat(@i) / intToFloat(segs);
-    let a1 = tau * intToFloat(@i + 1) / intToFloat(segs);
-    let c0 = cos(a0); let s0 = sin(a0);
-    let c1 = cos(a1); let s1 = sin(a1);
-    let am = (a0 + a1) * 0.5;
-    let nx = cos(am); let nz = sin(am);
-    // Side quad (CCW outside)
-    tplAddQuad(m,
-      c0 * r, -h, s0 * r,
-      c1 * r, -h, s1 * r,
-      c1 * r, h, s1 * r,
-      c0 * r, h, s0 * r,
-      nx, 0.0, nz
-    );
-    // Top cap triangle
-    let t0 = tplAddVert(m, c0 * r, h, s0 * r, 0.0, 1.0, 0.0);
-    let t1 = tplAddVert(m, c1 * r, h, s1 * r, 0.0, 1.0, 0.0);
-    tplAddTri(m, topC, t1, t0);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < segs) {
+      let a0 = tau * intToFloat(i) / intToFloat(segs);
+      let a1 = tau * intToFloat(i + 1) / intToFloat(segs);
+      let c0 = cos(a0); let s0 = sin(a0);
+      let c1 = cos(a1); let s1 = sin(a1);
+      let am = (a0 + a1) * 0.5;
+      let nx = cos(am); let nz = sin(am);
+      // Side quad (CCW outside)
+      tplAddQuad(m,
+        c0 * r, -h, s0 * r,
+        c1 * r, -h, s1 * r,
+        c1 * r, h, s1 * r,
+        c0 * r, h, s0 * r,
+        nx, 0.0, nz
+      );
+      // Top cap triangle
+      let t0 = tplAddVert(m, c0 * r, h, s0 * r, 0.0, 1.0, 0.0);
+      let t1 = tplAddVert(m, c1 * r, h, s1 * r, 0.0, 1.0, 0.0);
+      tplAddTri(m, topC, t1, t0);
+      continue(i + 1)
+    }
   };
   m
 }
@@ -302,14 +303,15 @@ def makeDiscTemplate(segs: Int): TemplateMesh = {
   let m = tplNew();
   let tau = 2.0 * pi();
   let c = tplAddVert(m, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
-  let i = cell 0;
-  while (@i < segs) {
-    let a0 = tau * intToFloat(@i) / intToFloat(segs);
-    let a1 = tau * intToFloat(@i + 1) / intToFloat(segs);
-    let v0 = tplAddVert(m, cos(a0) * 0.5, 0.0, sin(a0) * 0.5, 0.0, 1.0, 0.0);
-    let v1 = tplAddVert(m, cos(a1) * 0.5, 0.0, sin(a1) * 0.5, 0.0, 1.0, 0.0);
-    tplAddTri(m, c, v1, v0);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < segs) {
+      let a0 = tau * intToFloat(i) / intToFloat(segs);
+      let a1 = tau * intToFloat(i + 1) / intToFloat(segs);
+      let v0 = tplAddVert(m, cos(a0) * 0.5, 0.0, sin(a0) * 0.5, 0.0, 1.0, 0.0);
+      let v1 = tplAddVert(m, cos(a1) * 0.5, 0.0, sin(a1) * 0.5, 0.0, 1.0, 0.0);
+      tplAddTri(m, c, v1, v0);
+      continue(i + 1)
+    }
   };
   m
 }
@@ -320,25 +322,26 @@ def makeSlashArcTemplate(segs: Int): TemplateMesh = {
   let halfSpan = 1.12;
   let rOuter = 1.0;
   let rInner = 0.56;
-  let i = cell 0;
-  while (@i < segs) {
-    let t0 = intToFloat(@i) / intToFloat(segs);
-    let t1 = intToFloat(@i + 1) / intToFloat(segs);
-    let a0 = -halfSpan + 2.0 * halfSpan * t0;
-    let a1 = -halfSpan + 2.0 * halfSpan * t1;
-    // Taper thickness near ends for crisp anime-style crescent blade
-    let w0 = sin(t0 * pi());
-    let w1 = sin(t1 * pi());
-    let ri0 = rOuter - (rOuter - rInner) * (0.25 + 0.75 * w0);
-    let ri1 = rOuter - (rOuter - rInner) * (0.25 + 0.75 * w1);
-    tplAddQuad(m,
-      cos(a0) * ri0, 0.0, sin(a0) * ri0,
-      cos(a0) * rOuter, 0.0, sin(a0) * rOuter,
-      cos(a1) * rOuter, 0.0, sin(a1) * rOuter,
-      cos(a1) * ri1, 0.0, sin(a1) * ri1,
-      0.0, 1.0, 0.0
-    );
-    i <- @i + 1
+  for (i = 0) {
+    if (i < segs) {
+      let t0 = intToFloat(i) / intToFloat(segs);
+      let t1 = intToFloat(i + 1) / intToFloat(segs);
+      let a0 = -halfSpan + 2.0 * halfSpan * t0;
+      let a1 = -halfSpan + 2.0 * halfSpan * t1;
+      // Taper thickness near ends for crisp anime-style crescent blade
+      let w0 = sin(t0 * pi());
+      let w1 = sin(t1 * pi());
+      let ri0 = rOuter - (rOuter - rInner) * (0.25 + 0.75 * w0);
+      let ri1 = rOuter - (rOuter - rInner) * (0.25 + 0.75 * w1);
+      tplAddQuad(m,
+        cos(a0) * ri0, 0.0, sin(a0) * ri0,
+        cos(a0) * rOuter, 0.0, sin(a0) * rOuter,
+        cos(a1) * rOuter, 0.0, sin(a1) * rOuter,
+        cos(a1) * ri1, 0.0, sin(a1) * ri1,
+        0.0, 1.0, 0.0
+      );
+      continue(i + 1)
+    }
   };
   m
 }
@@ -392,42 +395,44 @@ def batchAppendInstance(b: DynamicBatch, tpl: TemplateMesh, inst: GpuInstance, r
     let em32 = floatToF32(inst.emissive);
     let al32 = floatToF32(inst.alpha);
 
-    let vi = cell 0;
-    while (@vi < nv) {
-      let lx = vecAt(tpl.px, @vi) * inst.scale.x;
-      let ly = vecAt(tpl.py, @vi) * inst.scale.y;
-      let lz = vecAt(tpl.pz, @vi) * inst.scale.z;
-      let wx = lx * cy + lz * sy + inst.pos.x;
-      let wy = ly + inst.pos.y;
-      let wz = -lx * sy + lz * cy + inst.pos.z;
+    for (vi = 0) {
+      if (vi < nv) {
+        let lx = vecAt(tpl.px, vi) * inst.scale.x;
+        let ly = vecAt(tpl.py, vi) * inst.scale.y;
+        let lz = vecAt(tpl.pz, vi) * inst.scale.z;
+        let wx = lx * cy + lz * sy + inst.pos.x;
+        let wy = ly + inst.pos.y;
+        let wz = -lx * sy + lz * cy + inst.pos.z;
 
-      let lnx = vecAt(tpl.nx, @vi);
-      let lny = vecAt(tpl.ny, @vi);
-      let lnz = vecAt(tpl.nz, @vi);
-      let wnx = lnx * cy + lnz * sy;
-      let wny = lny;
-      let wnz = -lnx * sy + lnz * cy;
+        let lnx = vecAt(tpl.nx, vi);
+        let lny = vecAt(tpl.ny, vi);
+        let lnz = vecAt(tpl.nz, vi);
+        let wnx = lnx * cy + lnz * sy;
+        let wny = lny;
+        let wnz = -lnx * sy + lnz * cy;
 
-      let base = (v0 + @vi) * 12;
-      arraySet(b.verts, base + 0, floatToF32(wx));
-      arraySet(b.verts, base + 1, floatToF32(wy));
-      arraySet(b.verts, base + 2, floatToF32(wz));
-      arraySet(b.verts, base + 3, floatToF32(wnx));
-      arraySet(b.verts, base + 4, floatToF32(wny));
-      arraySet(b.verts, base + 5, floatToF32(wnz));
-      arraySet(b.verts, base + 6, em32);
-      arraySet(b.verts, base + 7, al32);
-      arraySet(b.verts, base + 8, r32);
-      arraySet(b.verts, base + 9, g32);
-      arraySet(b.verts, base + 10, b32);
-      arraySet(b.verts, base + 11, rim32);
-      vi <- @vi + 1
+        let base = (v0 + vi) * 12;
+        arraySet(b.verts, base + 0, floatToF32(wx));
+        arraySet(b.verts, base + 1, floatToF32(wy));
+        arraySet(b.verts, base + 2, floatToF32(wz));
+        arraySet(b.verts, base + 3, floatToF32(wnx));
+        arraySet(b.verts, base + 4, floatToF32(wny));
+        arraySet(b.verts, base + 5, floatToF32(wnz));
+        arraySet(b.verts, base + 6, em32);
+        arraySet(b.verts, base + 7, al32);
+        arraySet(b.verts, base + 8, r32);
+        arraySet(b.verts, base + 9, g32);
+        arraySet(b.verts, base + 10, b32);
+        arraySet(b.verts, base + 11, rim32);
+        continue(vi + 1)
+      }
     };
 
-    let ii = cell 0;
-    while (@ii < ni) {
-      arraySet(b.indices, i0 + @ii, intToI32(v0 + vecAt(tpl.indices, @ii)));
-      ii <- @ii + 1
+    for (ii = 0) {
+      if (ii < ni) {
+        arraySet(b.indices, i0 + ii, intToI32(v0 + vecAt(tpl.indices, ii)));
+        continue(ii + 1)
+      }
     };
     b.vCursor <- v0 + nv;
     b.iCursor <- i0 + ni
@@ -575,28 +580,31 @@ pub def rlGpuRendererDraw(r: RoguelikeGpuRenderer, pkt: GpuFramePacket, viewW: F
 
   batchReset(r.opaqueBatch);
   let nOp = vecLen(pkt.instances);
-  let i = cell 0;
-  while (@i < nOp) {
-    let inst = vecAt(pkt.instances, @i);
-    batchAppendInstance(r.opaqueBatch, pickTemplate(r, inst.mesh), inst, 0.65);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < nOp) {
+      let inst = vecAt(pkt.instances, i);
+      batchAppendInstance(r.opaqueBatch, pickTemplate(r, inst.mesh), inst, 0.65);
+      continue(i + 1)
+    }
   };
   let opIndices = batchUpload(r.host, r.opaqueBatch);
 
   batchReset(r.vfxBatch);
   let nSh = vecLen(pkt.shadowInstances);
-  let si = cell 0;
-  while (@si < nSh) {
-    let sh = vecAt(pkt.shadowInstances, @si);
-    batchAppendInstance(r.vfxBatch, r.tplDisc, sh, 0.0);
-    si <- @si + 1
+  for (si = 0) {
+    if (si < nSh) {
+      let sh = vecAt(pkt.shadowInstances, si);
+      batchAppendInstance(r.vfxBatch, r.tplDisc, sh, 0.0);
+      continue(si + 1)
+    }
   };
   let nVfx = vecLen(pkt.vfxInstances);
-  let vi = cell 0;
-  while (@vi < nVfx) {
-    let vf = vecAt(pkt.vfxInstances, @vi);
-    batchAppendInstance(r.vfxBatch, pickTemplate(r, vf.mesh), vf, 0.2);
-    vi <- @vi + 1
+  for (vi = 0) {
+    if (vi < nVfx) {
+      let vf = vecAt(pkt.vfxInstances, vi);
+      batchAppendInstance(r.vfxBatch, pickTemplate(r, vf.mesh), vf, 0.2);
+      continue(vi + 1)
+    }
   };
   let vfxIndices = batchUpload(r.host, r.vfxBatch);
 

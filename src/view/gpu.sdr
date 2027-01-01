@@ -73,41 +73,42 @@ pub def buildGpuFramePacket(scene: RenderScene, cam: Camera, lighting: SceneLigh
   };
 
   let n = vecLen(scene.items);
-  let i = cell 0;
-  while (@i < n) {
-    let item = vecAt(scene.items, @i);
-    let p = item.transform.pos;
-    let yaw = quatToRotZ(item.transform.rot);
-    let (meshKind, sx, sy, sz) = match item.kind {
-      DrawSpriteRect { halfW, halfH } -> (GpuMeshBox, halfW * 2.0, maxF(0.6, halfH * 1.4), halfH * 2.0),
-      DrawSpriteCircle { radius } -> (GpuMeshCylinder, radius * 2.0, radius * 2.2, radius * 2.0),
-      DrawMeshBox { hx, hy, hz } -> (GpuMeshBox, hx * 2.0, hy * 2.0, hz * 2.0),
-      DrawMeshSphere { radius } -> (GpuMeshSphere, radius * 2.0, radius * 2.0, radius * 2.0),
-      DrawMeshCapsule { halfH, radius } -> (GpuMeshCylinder, radius * 2.0, (halfH + radius) * 2.0, radius * 2.0),
-      DrawMeshPlane { hx, hz } -> (GpuMeshBox, hx * 2.0, 0.1, hz * 2.0),
-    };
-    let gpuPos = vec3(p.x, p.z + sy * 0.5, -p.y);
-    vecPush(instances, GpuInstance {
-      mesh: meshKind,
-      pos: gpuPos,
-      rotY: yaw,
-      scale: vec3(sx, sy, sz),
-      color: item.color,
-      emissive: 0.0,
-      alpha: 1.0,
-    });
-    // Grounded 2.5D contact shadow disc at y = 0.02
-    let shadowRadius = maxF(sx, sz) * 0.62;
-    vecPush(shadows, GpuInstance {
-      mesh: GpuMeshShadowDisc,
-      pos: vec3(p.x, 0.02, -p.y),
-      rotY: 0.0,
-      scale: vec3(shadowRadius, 0.02, shadowRadius),
-      color: rgb(0.03, 0.04, 0.06),
-      emissive: 0.0,
-      alpha: 0.42,
-    });
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let item = vecAt(scene.items, i);
+      let p = item.transform.pos;
+      let yaw = quatToRotZ(item.transform.rot);
+      let (meshKind, sx, sy, sz) = match item.kind {
+        DrawSpriteRect { halfW, halfH } -> (GpuMeshBox, halfW * 2.0, maxF(0.6, halfH * 1.4), halfH * 2.0),
+        DrawSpriteCircle { radius } -> (GpuMeshCylinder, radius * 2.0, radius * 2.2, radius * 2.0),
+        DrawMeshBox { hx, hy, hz } -> (GpuMeshBox, hx * 2.0, hy * 2.0, hz * 2.0),
+        DrawMeshSphere { radius } -> (GpuMeshSphere, radius * 2.0, radius * 2.0, radius * 2.0),
+        DrawMeshCapsule { halfH, radius } -> (GpuMeshCylinder, radius * 2.0, (halfH + radius) * 2.0, radius * 2.0),
+        DrawMeshPlane { hx, hz } -> (GpuMeshBox, hx * 2.0, 0.1, hz * 2.0),
+      };
+      let gpuPos = vec3(p.x, p.z + sy * 0.5, -p.y);
+      vecPush(instances, GpuInstance {
+        mesh: meshKind,
+        pos: gpuPos,
+        rotY: yaw,
+        scale: vec3(sx, sy, sz),
+        color: item.color,
+        emissive: 0.0,
+        alpha: 1.0,
+      });
+      // Grounded 2.5D contact shadow disc at y = 0.02
+      let shadowRadius = maxF(sx, sz) * 0.62;
+      vecPush(shadows, GpuInstance {
+        mesh: GpuMeshShadowDisc,
+        pos: vec3(p.x, 0.02, -p.y),
+        rotY: 0.0,
+        scale: vec3(shadowRadius, 0.02, shadowRadius),
+        color: rgb(0.03, 0.04, 0.06),
+        emissive: 0.0,
+        alpha: 0.42,
+      });
+      continue(i + 1)
+    }
   };
 
   GpuFramePacket {

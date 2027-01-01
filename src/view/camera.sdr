@@ -406,23 +406,26 @@ pub def animSampleClip(clip: AnimationClip, timeSec: Float): AnimSample = {
       let prev = cell first;
       let cur = cell rest;
       let found: Cell (Option AnimSample) = cell None;
-      while (true) {
-        match @cur {
-          Nil -> break,
-          Cons(nextKf, tail) -> {
-            if (rawT <= nextKf.timeSec) {
-              let span = nextKf.timeSec - (@prev).timeSec;
-              let alpha = if (span > 1.0e-6) clampFloat((rawT - (@prev).timeSec) / span, 0.0, 1.0) else 0.0;
-              found <- Some(AnimSample {
-                posOffset: lerp3((@prev).posOffset, nextKf.posOffset, alpha),
-                scaleMul: lerp3((@prev).scaleMul, nextKf.scaleMul, alpha),
-                normalizedTime: normT,
-              });
-              break
-            };
-            prev <- nextKf;
-            cur <- tail
-          },
+      boundary loopDone {
+        for () {
+          match @cur {
+            Nil -> exit loopDone,
+            Cons(nextKf, tail) -> {
+              if (rawT <= nextKf.timeSec) {
+                let span = nextKf.timeSec - (@prev).timeSec;
+                let alpha = if (span > 1.0e-6) clampFloat((rawT - (@prev).timeSec) / span, 0.0, 1.0) else 0.0;
+                found <- Some(AnimSample {
+                  posOffset: lerp3((@prev).posOffset, nextKf.posOffset, alpha),
+                  scaleMul: lerp3((@prev).scaleMul, nextKf.scaleMul, alpha),
+                  normalizedTime: normT,
+                });
+                exit loopDone
+              };
+              prev <- nextKf;
+              cur <- tail
+            },
+          };
+          continue()
         }
       };
       match @found {

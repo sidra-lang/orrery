@@ -435,25 +435,26 @@ def setupParallelWorld(_instId: Int, seed: Int): World = {
   );
   worldSetPlayer(w, player, 8.0);
   // Spawn 8 mixed 2D / 2.5D / 3D entities using explicit deterministic world PRNG
-  let i = cell 0;
-  while (@i < 8) {
-    let rx = intToFloat(worldNextRngRangeInt(w, -15, 16));
-    let ry = intToFloat(worldNextRngRangeInt(w, -15, 16));
-    let vx = intToFloat(worldNextRngRangeInt(w, -4, 5));
-    let vy = intToFloat(worldNextRngRangeInt(w, -4, 5));
-    let eid = if (@i % 3 == 0) {
-      worldSpawn2d(w, "mob2d_" + intToStr(@i), rx, ry, 0.0, Some(ColCircle(circle(0.0, 0.0, 0.4))), true, 40.0)
-    } else if (@i % 3 == 1) {
-      worldSpawn25d(w, "mob25d_" + intToStr(@i), @i, rx, ry, 1.5, 0.1, Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 0.5, 0.5))), true, 60.0)
-    } else {
-      worldSpawn3d(
-        w, "mob3d_" + intToStr(@i), vec3(rx, ry, 0.0), quatIdentity(), vec3One(),
-        Some(ColCapsule(capsule(vec3(0.0, -0.3, 0.0), vec3(0.0, 0.3, 0.0), 0.35))),
-        true, 80.0
-      )
-    };
-    let _ = worldSetVel(w, eid, vec3(vx, vy, 0.0));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < 8) {
+      let rx = intToFloat(worldNextRngRangeInt(w, -15, 16));
+      let ry = intToFloat(worldNextRngRangeInt(w, -15, 16));
+      let vx = intToFloat(worldNextRngRangeInt(w, -4, 5));
+      let vy = intToFloat(worldNextRngRangeInt(w, -4, 5));
+      let eid = if (i % 3 == 0) {
+        worldSpawn2d(w, "mob2d_" + intToStr(i), rx, ry, 0.0, Some(ColCircle(circle(0.0, 0.0, 0.4))), true, 40.0)
+      } else if (i % 3 == 1) {
+        worldSpawn25d(w, "mob25d_" + intToStr(i), i, rx, ry, 1.5, 0.1, Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, 0.5, 0.5))), true, 60.0)
+      } else {
+        worldSpawn3d(
+          w, "mob3d_" + intToStr(i), vec3(rx, ry, 0.0), quatIdentity(), vec3One(),
+          Some(ColCapsule(capsule(vec3(0.0, -0.3, 0.0), vec3(0.0, 0.3, 0.0), 0.35))),
+          true, 80.0
+        )
+      };
+      let _ = worldSetVel(w, eid, vec3(vx, vy, 0.0));
+      continue(i + 1)
+    }
   };
   w
 }
@@ -777,22 +778,26 @@ def testPhase3InputHudAndGpuPacket(): Void = {
   let wLive = worldNew(314);
   let pLive = worldSpawn2d(wLive, "player", 0.0, 0.0, 0.0, Some(ColCircle(circle(0.0, 0.0, 0.5))), true, 100.0);
   worldSetPlayer(wLive, pLive, 5.0);
-  let t = cell 0;
-  while (@t < 15) {
-    if (@t == 8) { inputCaptureKeyUp(cap, "d"); inputCaptureKeyDown(cap, "w") };
-    let f = inputCaptureFlushFrame(cap, @t);
-    let _ = worldStepTick(wLive, f);
-    t <- @t + 1
+  for (t = 0) {
+    if (t < 15) {
+      if (t == 8) { inputCaptureKeyUp(cap, "d"); inputCaptureKeyDown(cap, "w") };
+      let f = inputCaptureFlushFrame(cap, t);
+      let _ = worldStepTick(wLive, f);
+      continue(t + 1)
+    }
   };
   check("input.recorded_frames", inputCaptureRecordedCount(cap) == 15);
   let wReplay = worldNew(314);
   let pRep = worldSpawn2d(wReplay, "player", 0.0, 0.0, 0.0, Some(ColCircle(circle(0.0, 0.0, 0.5))), true, 100.0);
   worldSetPlayer(wReplay, pRep, 5.0);
   let cur = cell inputCaptureExportFrames(cap);
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(f, rest) -> { let _ = worldStepTick(wReplay, f); cur <- rest },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(f, rest) -> { let _ = worldStepTick(wReplay, f); cur <- rest },
+      };
+      continue()
     }
   };
   check("input.live_vs_replay_digest", worldDigest(wLive) == worldDigest(wReplay));

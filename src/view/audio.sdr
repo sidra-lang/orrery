@@ -182,13 +182,16 @@ def clipExists(known: List String, clip: String): Bool = match known {
   _ -> {
     let cur = cell known;
     let ok = cell false;
-    while (true) {
-      match @cur {
-        Nil -> break,
-        Cons(k, rest) -> {
-          if (k == clip) { ok <- true; break };
-          cur <- rest
-        },
+    boundary loopDone {
+      for () {
+        match @cur {
+          Nil -> exit loopDone,
+          Cons(k, rest) -> {
+            if (k == clip) { ok <- true; exit loopDone };
+            cur <- rest
+          },
+        };
+        continue()
       }
     };
     @ok
@@ -269,11 +272,12 @@ pub def audioBusFlush(bus: AudioBus): Int = {
   let cfg = @(bus.config);
   let threshMilli = floatToMilli(cfg.clipThreshold, 100, 4000);
   let n = vecLen(bus.queue);
-  let i = cell 0;
-  while (@i < n) {
-    let ev = vecAt(bus.queue, @i);
-    (bus.host.onPlay)(ev);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let ev = vecAt(bus.queue, i);
+      (bus.host.onPlay)(ev);
+      continue(i + 1)
+    }
   };
   vecClear(bus.queue);
 

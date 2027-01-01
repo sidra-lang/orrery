@@ -204,20 +204,25 @@ def runMetalShot(outPath: String, mode: String, seed: Int, width: Int, height: I
       let i = cell 0;
       let lastFb: Cell (Option FrameBuffers) = cell None;
       let wave2Ticks = cell 0;
-      while (@i < stepN) {
-        if (mode == "upgrade" && roguelikePhase(game) == RL_PHASE_UPGRADE) {
-          // Render one final frame while the 3-choice Carafe upgrade modal is open!
-          lastFb <- rlAppStepExplicitFrame(app, inputFrame(worldTick(roguelikeWorld(game)), Nil));
-          break
-        };
-        let f = roguelikeBotDecideFrame(game);
-        lastFb <- rlAppStepExplicitFrame(app, f);
-        if (mode == "wave2" && roguelikeWave(game) >= 2) {
-          wave2Ticks <- @wave2Ticks + 1;
-          // Capture mid-combat in Wave 2 (Chaser + Ranger + Charger + active slash/bolts!)
-          if (@wave2Ticks >= 38) break
-        };
-        i <- @i + 1
+      boundary loopDone {
+        for () {
+          if (@i < stepN) {
+            if (mode == "upgrade" && roguelikePhase(game) == RL_PHASE_UPGRADE) {
+              // Render one final frame while the 3-choice Carafe upgrade modal is open!
+              lastFb <- rlAppStepExplicitFrame(app, inputFrame(worldTick(roguelikeWorld(game)), Nil));
+              exit loopDone
+            };
+            let f = roguelikeBotDecideFrame(game);
+            lastFb <- rlAppStepExplicitFrame(app, f);
+            if (mode == "wave2" && roguelikeWave(game) >= 2) {
+              wave2Ticks <- @wave2Ticks + 1;
+              // Capture mid-combat in Wave 2 (Chaser + Ranger + Charger + active slash/bolts!)
+              if (@wave2Ticks >= 38) exit loopDone
+            };
+            i <- @i + 1;
+            continue()
+          }
+        }
       };
       presentHudOpt(@lastFb);
 
@@ -257,10 +262,11 @@ def runMetalShot(outPath: String, mode: String, seed: Int, width: Int, height: I
 
 def runSoftwareShot(outPath: String, seed: Int, width: Int, height: Int, ticks: Int): Void = {
   let game = roguelikeNewHeadless(seed);
-  let i = cell 0;
-  while (@i < ticks) {
-    let _ = roguelikeStepTick(game, roguelikeBotDecideFrame(game));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < ticks) {
+      let _ = roguelikeStepTick(game, roguelikeBotDecideFrame(game));
+      continue(i + 1)
+    }
   };
   let frame = roguelikeRenderSoftwarePng(game, width, height);
   match writeFileBytes(outPath, frame.png) {
@@ -291,18 +297,20 @@ def runVerifyReplay(seed: Int): Void = {
       rlAppKeyDown(app, "d");
       rlAppPointerMove(app, 640.0, 260.0);
       rlAppPointerDown(app, 640.0, 260.0, 0);
-      let i = cell 0;
-      while (@i < 25) {
-        let _ = rlAppStepAndRender(app, 0.0166667);
-        i <- @i + 1
+      for (i = 0) {
+        if (i < 25) {
+          let _ = rlAppStepAndRender(app, 0.0166667);
+          continue(i + 1)
+        }
       };
       rlAppKeyDown(app, " ");
       rlAppKeyUp(app, "d");
       rlAppKeyDown(app, "w");
-      let j = cell 0;
-      while (@j < 35) {
-        let _ = rlAppStepAndRender(app, 0.0166667);
-        j <- @j + 1
+      for (j = 0) {
+        if (j < 35) {
+          let _ = rlAppStepAndRender(app, 0.0166667);
+          continue(j + 1)
+        }
       };
       rlAppKeyUp(app, "w");
       rlAppPointerUp(app, 640.0, 260.0, 0);
@@ -351,36 +359,39 @@ pub def main(): Void = {
   let runMcp = cell false;
 
   let cur = cell args();
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(flag, rest) -> {
-        if (flag == "--shot") {
-          match rest { Cons(v, r2) -> { shotPath <- Some(v); cur <- r2 }, Nil -> break }
-        } else if (flag == "--software-shot") {
-          match rest { Cons(v, r2) -> { swShotPath <- Some(v); cur <- r2 }, Nil -> break }
-        } else if (flag == "--mode") {
-          match rest { Cons(v, r2) -> { mode <- v; cur <- r2 }, Nil -> break }
-        } else if (flag == "--seed") {
-          match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> seed <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
-        } else if (flag == "--width") {
-          match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> width <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
-        } else if (flag == "--height") {
-          match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> height <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
-        } else if (flag == "--ticks") {
-          match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> ticks <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
-        } else if (flag == "--verify-replay") {
-          doVerifyReplay <- true; cur <- rest
-        } else if (flag == "--http") {
-          match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> httpPort <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
-        } else if (flag == "--max-requests") {
-          match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> maxReq <- n, Err(_) -> () }; cur <- r2 }, Nil -> break }
-        } else if (flag == "--mcp") {
-          runMcp <- true; cur <- rest
-        } else {
-          cur <- rest
-        }
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(flag, rest) -> {
+          if (flag == "--shot") {
+            match rest { Cons(v, r2) -> { shotPath <- Some(v); cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--software-shot") {
+            match rest { Cons(v, r2) -> { swShotPath <- Some(v); cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--mode") {
+            match rest { Cons(v, r2) -> { mode <- v; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--seed") {
+            match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> seed <- n, Err(_) -> () }; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--width") {
+            match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> width <- n, Err(_) -> () }; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--height") {
+            match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> height <- n, Err(_) -> () }; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--ticks") {
+            match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> ticks <- n, Err(_) -> () }; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--verify-replay") {
+            doVerifyReplay <- true; cur <- rest
+          } else if (flag == "--http") {
+            match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> httpPort <- n, Err(_) -> () }; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--max-requests") {
+            match rest { Cons(v, r2) -> { match parseInt(v) { Ok(n) -> maxReq <- n, Err(_) -> () }; cur <- r2 }, Nil -> exit loopDone }
+          } else if (flag == "--mcp") {
+            runMcp <- true; cur <- rest
+          } else {
+            cur <- rest
+          }
+        },
+      };
+      continue()
     }
   };
 
@@ -396,10 +407,11 @@ pub def main(): Void = {
           runMcpStdioServer(roguelikeWorld(g), makeRoguelikeArgusHooks(g))
         } else if (@httpPort >= 0) {
           let g = roguelikeNewHeadless(@seed);
-          let i = cell 0;
-          while (@i < @ticks) {
-            let _ = roguelikeStepTick(g, roguelikeBotDecideFrame(g));
-            i <- @i + 1
+          for (i = 0) {
+            if (i < @ticks) {
+              let _ = roguelikeStepTick(g, roguelikeBotDecideFrame(g));
+              continue(i + 1)
+            }
           };
           match serveArgusHttp("127.0.0.1", @httpPort, roguelikeWorld(g), makeRoguelikeArgusHooks(g), @width, @height, @maxReq, (bp) -> {
             printLn("{\"ready\":true,\"url\":\"http://127.0.0.1:" + intToStr(bp) + "\",\"scene\":\"roguelike\"}")

@@ -71,13 +71,16 @@ pub opaque data RoguelikeHud {
 def upgradeCardAt(cards: List HudUpgradeCard, idx: Int): Option HudUpgradeCard = {
   let cur = cell cards;
   let out: Cell (Option HudUpgradeCard) = cell None;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(c, rest) -> {
-        if (c.slotIndex == idx) { out <- Some(c); break };
-        cur <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(c, rest) -> {
+          if (c.slotIndex == idx) { out <- Some(c); exit loopDone };
+          cur <- rest
+        },
+      };
+      continue()
     }
   };
   @out

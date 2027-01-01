@@ -126,12 +126,13 @@ pub def rlAppStepAndRender(app: RoguelikeApp, dtSec: Float): Option FrameBuffers
   let res = accumAdvance(@(app.accumUnits), safeDelta, FIXED_STEP_UNITS, DEFAULT_MAX_SUBSTEPS);
   app.accumUnits <- res.nextAccum;
 
-  let s = cell 0;
-  while (@s < res.steps) {
-    let tick = orrery.sim.world.worldTick(roguelike.game.roguelikeWorld(app.game));
-    let frame = inputCaptureFlushFrame(app.input, tick);
-    let _ = roguelikeStepTick(app.game, frame);
-    s <- @s + 1
+  for (s = 0) {
+    if (s < res.steps) {
+      let tick = orrery.sim.world.worldTick(roguelike.game.roguelikeWorld(app.game));
+      let frame = inputCaptureFlushFrame(app.input, tick);
+      let _ = roguelikeStepTick(app.game, frame);
+      continue(s + 1)
+    }
   };
 
   // Render 3D/2.5D/2D GPU scene via `three.sdr`

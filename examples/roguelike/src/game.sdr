@@ -289,16 +289,19 @@ def initWorldForRun(seed: Int): (World, EntityId) = {
 
   // Spawn 4 solid cover pillars
   let cur = cell arenaPillars();
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(p, rest) -> {
-        let _ = worldSpawn25d(
-          w, "pillar", 1, p.cx, p.cy, 0.0, 0.0,
-          Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, p.hx, p.hy))), true, 100.0
-        );
-        cur <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(p, rest) -> {
+          let _ = worldSpawn25d(
+            w, "pillar", 1, p.cx, p.cy, 0.0, 0.0,
+            Some(ColAabb2(aabb2FromCenterHalf(0.0, 0.0, p.hx, p.hy))), true, 100.0
+          );
+          cur <- rest
+        },
+      };
+      continue()
     }
   };
   (w, pid)
@@ -323,24 +326,25 @@ def emitSfx(g: RoguelikeGame, clip: String, vol: Float, pitch: Float, x: Float, 
 
 def spawnBurstParticles(g: RoguelikeGame, x: Float, y: Float, z: Float, col: ColorRgb, count: Int, speed: Float): Void = {
   let w = @(g.world);
-  let i = cell 0;
-  while (@i < count && vecLen(g.particles) < 160) {
-    let ang = worldNextRngFloat01(w) * 6.283185307179586;
-    let spd = speed * (0.45 + worldNextRngFloat01(w) * 0.85);
-    let life = 12 + worldNextRngRangeInt(w, 0, 12);
-    vecPush(g.particles, Particle {
-      x: x,
-      y: y,
-      z: z,
-      vx: cos(ang) * spd,
-      vy: sin(ang) * spd,
-      vz: 1.5 + worldNextRngFloat01(w) * 2.5,
-      size: 0.12 + worldNextRngFloat01(w) * 0.10,
-      color: col,
-      lifeTicks: life,
-      maxLife: life,
-    });
-    i <- @i + 1
+  for (i = 0) {
+    if (i < count && vecLen(g.particles) < 160) {
+      let ang = worldNextRngFloat01(w) * 6.283185307179586;
+      let spd = speed * (0.45 + worldNextRngFloat01(w) * 0.85);
+      let life = 12 + worldNextRngRangeInt(w, 0, 12);
+      vecPush(g.particles, Particle {
+        x: x,
+        y: y,
+        z: z,
+        vx: cos(ang) * spd,
+        vy: sin(ang) * spd,
+        vz: 1.5 + worldNextRngFloat01(w) * 2.5,
+        size: 0.12 + worldNextRngFloat01(w) * 0.10,
+        color: col,
+        lifeTicks: life,
+        maxLife: life,
+      });
+      continue(i + 1)
+    }
   }
 }
 
@@ -348,40 +352,43 @@ def resolveCircleVsPillars(x0: Float, y0: Float, radius: Float): (Float, Float) 
   let px = cell rlClampArenaCoord(x0, ARENA_HALF_W, radius);
   let py = cell rlClampArenaCoord(y0, ARENA_HALF_H, radius);
   let cur = cell arenaPillars();
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(p, rest) -> {
-        let minX = p.cx - p.hx;
-        let maxX = p.cx + p.hx;
-        let minY = p.cy - p.hy;
-        let maxY = p.cy + p.hy;
-        let qx = clampFloat(@px, minX, maxX);
-        let qy = clampFloat(@py, minY, maxY);
-        let dx = @px - qx;
-        let dy = @py - qy;
-        let d2 = dx * dx + dy * dy;
-        if (d2 < radius * radius) {
-          if (d2 > 1.0e-8) {
-            let d = sqrt(d2);
-            let push = radius - d + 0.002;
-            px <- @px + (dx / d) * push;
-            py <- @py + (dy / d) * push
-          } else {
-            // Push out along shallowest axis
-            let leftPen = abs(@px - minX);
-            let rightPen = abs(maxX - @px);
-            let botPen = abs(@py - minY);
-            let topPen = abs(maxY - @py);
-            let mPen = minF(minF(leftPen, rightPen), minF(botPen, topPen));
-            if (mPen == leftPen) px <- minX - radius - 0.002
-            else if (mPen == rightPen) px <- maxX + radius + 0.002
-            else if (mPen == botPen) py <- minY - radius - 0.002
-            else py <- maxY + radius + 0.002
-          }
-        };
-        cur <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(p, rest) -> {
+          let minX = p.cx - p.hx;
+          let maxX = p.cx + p.hx;
+          let minY = p.cy - p.hy;
+          let maxY = p.cy + p.hy;
+          let qx = clampFloat(@px, minX, maxX);
+          let qy = clampFloat(@py, minY, maxY);
+          let dx = @px - qx;
+          let dy = @py - qy;
+          let d2 = dx * dx + dy * dy;
+          if (d2 < radius * radius) {
+            if (d2 > 1.0e-8) {
+              let d = sqrt(d2);
+              let push = radius - d + 0.002;
+              px <- @px + (dx / d) * push;
+              py <- @py + (dy / d) * push
+            } else {
+              // Push out along shallowest axis
+              let leftPen = abs(@px - minX);
+              let rightPen = abs(maxX - @px);
+              let botPen = abs(@py - minY);
+              let topPen = abs(maxY - @py);
+              let mPen = minF(minF(leftPen, rightPen), minF(botPen, topPen));
+              if (mPen == leftPen) px <- minX - radius - 0.002
+              else if (mPen == rightPen) px <- maxX + radius + 0.002
+              else if (mPen == botPen) py <- minY - radius - 0.002
+              else py <- maxY + radius + 0.002
+            }
+          };
+          cur <- rest
+        },
+      };
+      continue()
     }
   };
   (rlClampArenaCoord(@px, ARENA_HALF_W, radius), rlClampArenaCoord(@py, ARENA_HALF_H, radius))
@@ -390,17 +397,20 @@ def resolveCircleVsPillars(x0: Float, y0: Float, radius: Float): (Float, Float) 
 def pointInsideAnyPillar(x: Float, y: Float, pad: Float): Bool = {
   let cur = cell arenaPillars();
   let hit = cell false;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(p, rest) -> {
-        if (x >= p.cx - p.hx - pad && x <= p.cx + p.hx + pad
-          && y >= p.cy - p.hy - pad && y <= p.cy + p.hy + pad) {
-          hit <- true;
-          break
-        };
-        cur <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(p, rest) -> {
+          if (x >= p.cx - p.hx - pad && x <= p.cx + p.hx + pad
+            && y >= p.cy - p.hy - pad && y <= p.cy + p.hy + pad) {
+            hit <- true;
+            exit loopDone
+          };
+          cur <- rest
+        },
+      };
+      continue()
     }
   };
   @hit
@@ -416,72 +426,76 @@ def spawnWave(g: RoguelikeGame, waveNum: Int): Void = {
   let w = @(g.world);
   let pPos = getPlayerPos(g);
   let count = rlWaveEnemyCount(waveNum);
-  let i = cell 0;
-  while (@i < count) {
-    // Deterministic archetype mix:
-    // Wave 1: mostly chasers + 1 ranger; Wave 2+: chasers, rangers, and chargers.
-    let kind = if (waveNum == 1) {
-      if (@i == count - 1) EnemyRanger else EnemyChaser
-    } else {
-      let m = @i % 4;
-      if (m == 0 || m == 1) EnemyChaser
-      else if (m == 2) EnemyRanger
-      else EnemyCharger
-    };
-    let (tag, rad, maxHp) = match kind {
-      EnemyChaser -> ("enemy_chaser", 0.50, 48 + waveNum * 10),
-      EnemyRanger -> ("enemy_ranger", 0.48, 40 + waveNum * 8),
-      EnemyCharger -> ("enemy_charger", 0.62, 76 + waveNum * 16),
-    };
-    // Pick deterministic perimeter spawn safely away from player and pillars
-    let sx = cell 0.0;
-    let sy = cell 0.0;
-    let tries = cell 0;
-    while (@tries < 16) {
-      let side = worldNextRngRangeInt(w, 0, 4);
-      let t = worldNextRngFloat01(w) * 2.0 - 1.0;
-      let candX = if (side == 0) -(ARENA_HALF_W - 1.2)
-        else if (side == 1) (ARENA_HALF_W - 1.2)
-        else t * (ARENA_HALF_W - 1.5);
-      let candY = if (side == 2) -(ARENA_HALF_H - 1.1)
-        else if (side == 3) (ARENA_HALF_H - 1.1)
-        else t * (ARENA_HALF_H - 1.3);
-      let dx = candX - pPos.x;
-      let dy = candY - pPos.y;
-      if (dx * dx + dy * dy > 16.0 && !pointInsideAnyPillar(candX, candY, rad + 0.5)) {
-        sx <- candX;
-        sy <- candY;
-        break
+  for (i = 0) {
+    if (i < count) {
+      // Deterministic archetype mix:
+      // Wave 1: mostly chasers + 1 ranger; Wave 2+: chasers, rangers, and chargers.
+      let kind = if (waveNum == 1) {
+        if (i == count - 1) EnemyRanger else EnemyChaser
+      } else {
+        let m = i % 4;
+        if (m == 0 || m == 1) EnemyChaser
+        else if (m == 2) EnemyRanger
+        else EnemyCharger
       };
-      sx <- candX;
-      sy <- candY;
-      tries <- @tries + 1
-    };
-    let (fx, fy) = resolveCircleVsPillars(@sx, @sy, rad);
-    let eid = worldSpawn25d(
-      w, tag, 2, fx, fy, 0.0, 0.0,
-      Some(ColCircle(circle(0.0, 0.0, rad))), true, intToFloat(maxHp)
-    );
-    let initTimer = match kind {
-      EnemyChaser -> 20,
-      EnemyRanger -> 55 + worldNextRngRangeInt(w, 0, 35),
-      EnemyCharger -> 70 + worldNextRngRangeInt(w, 0, 35),
-    };
-    vecPush(g.enemies, EnemyRecord {
-      id: eid,
-      kind: kind,
-      hp: maxHp,
-      maxHp: maxHp,
-      radius: rad,
-      aiTimer: initTimer,
-      chargeState: 0,
-      chargeDirX: 1.0,
-      chargeDirY: 0.0,
-      flashTicks: 0,
-      kbVx: 0.0,
-      kbVy: 0.0,
-    });
-    i <- @i + 1
+      let (tag, rad, maxHp) = match kind {
+        EnemyChaser -> ("enemy_chaser", 0.50, 48 + waveNum * 10),
+        EnemyRanger -> ("enemy_ranger", 0.48, 40 + waveNum * 8),
+        EnemyCharger -> ("enemy_charger", 0.62, 76 + waveNum * 16),
+      };
+      // Pick deterministic perimeter spawn safely away from player and pillars
+      let sx = cell 0.0;
+      let sy = cell 0.0;
+      boundary loopDone {
+        for (tries = 0) {
+          if (tries < 16) {
+            let side = worldNextRngRangeInt(w, 0, 4);
+            let t = worldNextRngFloat01(w) * 2.0 - 1.0;
+            let candX = if (side == 0) -(ARENA_HALF_W - 1.2)
+              else if (side == 1) (ARENA_HALF_W - 1.2)
+              else t * (ARENA_HALF_W - 1.5);
+            let candY = if (side == 2) -(ARENA_HALF_H - 1.1)
+              else if (side == 3) (ARENA_HALF_H - 1.1)
+              else t * (ARENA_HALF_H - 1.3);
+            let dx = candX - pPos.x;
+            let dy = candY - pPos.y;
+            if (dx * dx + dy * dy > 16.0 && !pointInsideAnyPillar(candX, candY, rad + 0.5)) {
+              sx <- candX;
+              sy <- candY;
+              exit loopDone
+            };
+            sx <- candX;
+            sy <- candY;
+            continue(tries + 1)
+          }
+        }
+      };
+      let (fx, fy) = resolveCircleVsPillars(@sx, @sy, rad);
+      let eid = worldSpawn25d(
+        w, tag, 2, fx, fy, 0.0, 0.0,
+        Some(ColCircle(circle(0.0, 0.0, rad))), true, intToFloat(maxHp)
+      );
+      let initTimer = match kind {
+        EnemyChaser -> 20,
+        EnemyRanger -> 55 + worldNextRngRangeInt(w, 0, 35),
+        EnemyCharger -> 70 + worldNextRngRangeInt(w, 0, 35),
+      };
+      vecPush(g.enemies, EnemyRecord {
+        id: eid,
+        kind: kind,
+        hp: maxHp,
+        maxHp: maxHp,
+        radius: rad,
+        aiTimer: initTimer,
+        chargeState: 0,
+        chargeDirX: 1.0,
+        chargeDirY: 0.0,
+        flashTicks: 0,
+        kbVx: 0.0,
+        kbVy: 0.0,
+      });
+      continue(i + 1)
+    }
   };
   g.bannerText <- "WAVE " + intToStr(waveNum);
   g.bannerTicks <- 90
@@ -726,41 +740,44 @@ def triggerPlayerAttack(g: RoguelikeGame, aimDx: Float, aimDy: Float): Void = {
     let hitY = cell pPos.y;
     let n = vecLen(g.enemies);
     let i = cell 0;
-    while (@i < n) {
-      let en = vecAt(g.enemies, @i);
-      if (en.hp > 0) {
-        match worldGetEntity(@(g.world), en.id) {
-          Some(ent) -> {
-            let ex = ent.transform.pos.x - pPos.x;
-            let ey = ent.transform.pos.y - pPos.y;
-            let dist = sqrt(ex * ex + ey * ey);
-            let maxR = st.slashRange + en.radius;
-            if (dist <= maxR) {
-              let (nx, ny) = if (dist > 1.0e-5) (ex / dist, ey / dist) else (ax, ay);
-              let dotAim = nx * ax + ny * ay;
-              // 135-degree cone (cos(67.5°) ≈ 0.38) or point-blank overlap
-              if (dotAim >= 0.25 || dist <= 1.15) {
-                hitAny <- true;
-                hitX <- ent.transform.pos.x;
-                hitY <- ent.transform.pos.y;
-                let nextHp = rlApplyDamage(en.hp, en.maxHp, st.attackDamage, 0);
-                let nextEn = EnemyRecord {
-                  ..en,
-                  hp: nextHp,
-                  flashTicks: 8,
-                  kbVx: nx * st.knockbackPower,
-                  kbVy: ny * st.knockbackPower,
-                };
-                vecSet(g.enemies, @i, nextEn);
-                let _ = worldUpdateEntity(@(g.world), en.id, (e) -> Entity { ..e, hp: intToFloat(nextHp) });
-                spawnBurstParticles(g, ent.transform.pos.x, ent.transform.pos.y, 0.55, rgb(0.98, 0.86, 0.42), 6, 4.5)
+    for () {
+      if (@i < n) {
+        let en = vecAt(g.enemies, @i);
+        if (en.hp > 0) {
+          match worldGetEntity(@(g.world), en.id) {
+            Some(ent) -> {
+              let ex = ent.transform.pos.x - pPos.x;
+              let ey = ent.transform.pos.y - pPos.y;
+              let dist = sqrt(ex * ex + ey * ey);
+              let maxR = st.slashRange + en.radius;
+              if (dist <= maxR) {
+                let (nx, ny) = if (dist > 1.0e-5) (ex / dist, ey / dist) else (ax, ay);
+                let dotAim = nx * ax + ny * ay;
+                // 135-degree cone (cos(67.5°) ≈ 0.38) or point-blank overlap
+                if (dotAim >= 0.25 || dist <= 1.15) {
+                  hitAny <- true;
+                  hitX <- ent.transform.pos.x;
+                  hitY <- ent.transform.pos.y;
+                  let nextHp = rlApplyDamage(en.hp, en.maxHp, st.attackDamage, 0);
+                  let nextEn = EnemyRecord {
+                    ..en,
+                    hp: nextHp,
+                    flashTicks: 8,
+                    kbVx: nx * st.knockbackPower,
+                    kbVy: ny * st.knockbackPower,
+                  };
+                  vecSet(g.enemies, @i, nextEn);
+                  let _ = worldUpdateEntity(@(g.world), en.id, (e) -> Entity { ..e, hp: intToFloat(nextHp) });
+                  spawnBurstParticles(g, ent.transform.pos.x, ent.transform.pos.y, 0.55, rgb(0.98, 0.86, 0.42), 6, 4.5)
+                }
               }
-            }
-          },
-          None -> (),
-        }
-      };
-      i <- @i + 1
+            },
+            None -> (),
+          }
+        };
+        i <- @i + 1;
+        continue()
+      }
     };
     if (@hitAny) {
       emitSfx(g, "hit", 0.52, 1.0 + intToFloat(@(g.combo)) * 0.03, @hitX, @hitY, true);
@@ -817,290 +834,304 @@ def updateEnemiesAndCombat(g: RoguelikeGame): Void = {
   let pPos = getPlayerPos(g);
   let n = vecLen(g.enemies);
   let i = cell 0;
-  while (@i < n) {
-    let en = vecAt(g.enemies, @i);
-    if (en.hp > 0) {
-      match worldGetEntity(w, en.id) {
-        Some(ent) -> {
-          let ex = ent.transform.pos.x;
-          let ey = ent.transform.pos.y;
-          let toPx = pPos.x - ex;
-          let toPy = pPos.y - ey;
-          let dist = sqrt(toPx * toPx + toPy * toPy);
-          let (dirX, dirY) = if (dist > 1.0e-5) (toPx / dist, toPy / dist) else (1.0, 0.0);
+  for () {
+    if (@i < n) {
+      let en = vecAt(g.enemies, @i);
+      if (en.hp > 0) {
+        match worldGetEntity(w, en.id) {
+          Some(ent) -> {
+            let ex = ent.transform.pos.x;
+            let ey = ent.transform.pos.y;
+            let toPx = pPos.x - ex;
+            let toPy = pPos.y - ey;
+            let dist = sqrt(toPx * toPx + toPy * toPy);
+            let (dirX, dirY) = if (dist > 1.0e-5) (toPx / dist, toPy / dist) else (1.0, 0.0);
 
-          // Soft separation from neighboring enemies so mobs stay readable
-          let sepX = cell 0.0;
-          let sepY = cell 0.0;
-          let j = cell 0;
-          while (@j < n) {
-            if (@j != @i) {
-              let other = vecAt(g.enemies, @j);
-              if (other.hp > 0) {
-                match worldGetEntity(w, other.id) {
-                  Some(oe) -> {
-                    let ox = ex - oe.transform.pos.x;
-                    let oy = ey - oe.transform.pos.y;
-                    let od2 = ox * ox + oy * oy;
-                    let minD = en.radius + other.radius + 0.35;
-                    if (od2 > 1.0e-6 && od2 < minD * minD) {
-                      let od = sqrt(od2);
-                      let wPush = (minD - od) / minD;
-                      sepX <- @sepX + (ox / od) * wPush * 2.8;
-                      sepY <- @sepY + (oy / od) * wPush * 2.8
+            // Soft separation from neighboring enemies so mobs stay readable
+            let sepX = cell 0.0;
+            let sepY = cell 0.0;
+            for (j = 0) {
+              if (j < n) {
+                if (j != @i) {
+                  let other = vecAt(g.enemies, j);
+                  if (other.hp > 0) {
+                    match worldGetEntity(w, other.id) {
+                      Some(oe) -> {
+                        let ox = ex - oe.transform.pos.x;
+                        let oy = ey - oe.transform.pos.y;
+                        let od2 = ox * ox + oy * oy;
+                        let minD = en.radius + other.radius + 0.35;
+                        if (od2 > 1.0e-6 && od2 < minD * minD) {
+                          let od = sqrt(od2);
+                          let wPush = (minD - od) / minD;
+                          sepX <- @sepX + (ox / od) * wPush * 2.8;
+                          sepY <- @sepY + (oy / od) * wPush * 2.8
+                        }
+                      },
+                      None -> (),
                     }
-                  },
-                  None -> (),
-                }
+                  }
+                };
+                continue(j + 1)
               }
             };
-            j <- @j + 1
-          };
 
-          let moveVx = cell 0.0;
-          let moveVy = cell 0.0;
-          let nextTimer = cell rlTickTimer(en.aiTimer);
-          let nextChargeState = cell en.chargeState;
-          let nextChargeDx = cell en.chargeDirX;
-          let nextChargeDy = cell en.chargeDirY;
+            let moveVx = cell 0.0;
+            let moveVy = cell 0.0;
+            let nextTimer = cell rlTickTimer(en.aiTimer);
+            let nextChargeState = cell en.chargeState;
+            let nextChargeDx = cell en.chargeDirX;
+            let nextChargeDy = cell en.chargeDirY;
 
-          match en.kind {
-            EnemyChaser -> {
-              let spd = 3.25 + intToFloat(@(g.wave)) * 0.14;
-              moveVx <- dirX * spd + @sepX;
-              moveVy <- dirY * spd + @sepY
-            },
-            EnemyRanger -> {
-              let spd = 2.45;
-              if (dist < 4.4) {
-                moveVx <- -dirX * spd + @sepX;
-                moveVy <- -dirY * spd + @sepY
-              } else if (dist > 7.4) {
+            match en.kind {
+              EnemyChaser -> {
+                let spd = 3.25 + intToFloat(@(g.wave)) * 0.14;
                 moveVx <- dirX * spd + @sepX;
                 moveVy <- dirY * spd + @sepY
-              } else {
-                // Strafe perpendicular to player
-                moveVx <- -dirY * 1.4 + @sepX;
-                moveVy <- dirX * 1.4 + @sepY
-              };
-              if (@nextTimer == 0) {
-                // Fire 3-way scattered deterministic crimson bolts
-                let baseAng = atan2(dirY, dirX);
-                let spread = 0.24;
-                let sIdx = cell -1;
-                while (@sIdx <= 1) {
-                  let a = baseAng + intToFloat(@sIdx) * spread;
-                  vecPush(g.projectiles, Projectile {
-                    x: ex + cos(a) * 0.6,
-                    y: ey + sin(a) * 0.6,
-                    vx: cos(a) * 6.8,
-                    vy: sin(a) * 6.8,
-                    radius: 0.22,
-                    damage: 12,
-                    fromPlayer: false,
-                    lifeTicks: 110,
-                  });
-                  sIdx <- @sIdx + 1
+              },
+              EnemyRanger -> {
+                let spd = 2.45;
+                if (dist < 4.4) {
+                  moveVx <- -dirX * spd + @sepX;
+                  moveVy <- -dirY * spd + @sepY
+                } else if (dist > 7.4) {
+                  moveVx <- dirX * spd + @sepX;
+                  moveVy <- dirY * spd + @sepY
+                } else {
+                  // Strafe perpendicular to player
+                  moveVx <- -dirY * 1.4 + @sepX;
+                  moveVy <- dirX * 1.4 + @sepY
                 };
-                emitSfx(g, "enemy_shot", 0.42, 0.92, ex, ey, true);
-                nextTimer <- 98
-              }
-            },
-            EnemyCharger -> {
-              if (en.chargeState == 0) {
-                // Stalk
-                moveVx <- dirX * 2.25 + @sepX;
-                moveVy <- dirY * 2.25 + @sepY;
-                if (@nextTimer == 0 && dist < 8.5) {
-                  nextChargeState <- 1; // telegraph windup
-                  nextTimer <- 30;
-                  nextChargeDx <- dirX;
-                  nextChargeDy <- dirY;
-                  emitSfx(g, "charge_warn", 0.52, 0.72, ex, ey, true)
-                }
-              } else if (en.chargeState == 1) {
-                // Windup freeze & telegraph flash
-                moveVx <- 0.0;
-                moveVy <- 0.0;
                 if (@nextTimer == 0) {
-                  nextChargeState <- 2; // high-speed charge!
-                  nextTimer <- 22
+                  // Fire 3-way scattered deterministic crimson bolts
+                  let baseAng = atan2(dirY, dirX);
+                  let spread = 0.24;
+                  for (sIdx = -1) {
+                    if (sIdx <= 1) {
+                      let a = baseAng + intToFloat(sIdx) * spread;
+                      vecPush(g.projectiles, Projectile {
+                        x: ex + cos(a) * 0.6,
+                        y: ey + sin(a) * 0.6,
+                        vx: cos(a) * 6.8,
+                        vy: sin(a) * 6.8,
+                        radius: 0.22,
+                        damage: 12,
+                        fromPlayer: false,
+                        lifeTicks: 110,
+                      });
+                      continue(sIdx + 1)
+                    }
+                  };
+                  emitSfx(g, "enemy_shot", 0.42, 0.92, ex, ey, true);
+                  nextTimer <- 98
                 }
-              } else if (en.chargeState == 2) {
-                moveVx <- en.chargeDirX * 11.4;
-                moveVy <- en.chargeDirY * 11.4;
-                if (@nextTimer == 0) {
-                  nextChargeState <- 3; // recovery
-                  nextTimer <- 36
+              },
+              EnemyCharger -> {
+                if (en.chargeState == 0) {
+                  // Stalk
+                  moveVx <- dirX * 2.25 + @sepX;
+                  moveVy <- dirY * 2.25 + @sepY;
+                  if (@nextTimer == 0 && dist < 8.5) {
+                    nextChargeState <- 1; // telegraph windup
+                    nextTimer <- 30;
+                    nextChargeDx <- dirX;
+                    nextChargeDy <- dirY;
+                    emitSfx(g, "charge_warn", 0.52, 0.72, ex, ey, true)
+                  }
+                } else if (en.chargeState == 1) {
+                  // Windup freeze & telegraph flash
+                  moveVx <- 0.0;
+                  moveVy <- 0.0;
+                  if (@nextTimer == 0) {
+                    nextChargeState <- 2; // high-speed charge!
+                    nextTimer <- 22
+                  }
+                } else if (en.chargeState == 2) {
+                  moveVx <- en.chargeDirX * 11.4;
+                  moveVy <- en.chargeDirY * 11.4;
+                  if (@nextTimer == 0) {
+                    nextChargeState <- 3; // recovery
+                    nextTimer <- 36
+                  }
+                } else {
+                  moveVx <- @sepX * 0.4;
+                  moveVy <- @sepY * 0.4;
+                  if (@nextTimer == 0) {
+                    nextChargeState <- 0;
+                    nextTimer <- 68
+                  }
                 }
-              } else {
-                moveVx <- @sepX * 0.4;
-                moveVy <- @sepY * 0.4;
-                if (@nextTimer == 0) {
-                  nextChargeState <- 0;
-                  nextTimer <- 68
-                }
-              }
-            },
-          };
-
-          let vx = @moveVx + en.kbVx;
-          let vy = @moveVy + en.kbVy;
-          let rawNx = ex + vx * FIXED_DT;
-          let rawNy = ey + vy * FIXED_DT;
-          let (nx, ny) = resolveCircleVsPillars(rawNx, rawNy, en.radius);
-          let facing = atan2(dirY, dirX);
-          let _ = worldUpdateEntity(w, en.id, (e) -> Entity {
-            ..e,
-            transform: transform25d(nx, ny, 0.0, facing),
-            vel: vec3(0.0, 0.0, 0.0),
-          });
-
-          // Contact damage check vs player
-          let cdx = pPos.x - nx;
-          let cdy = pPos.y - ny;
-          let hitDist = PLAYER_RADIUS + en.radius;
-          if (cdx * cdx + cdy * cdy <= hitDist * hitDist) {
-            let cDmg = match en.kind {
-              EnemyChaser -> 14,
-              EnemyRanger -> 10,
-              EnemyCharger -> if (en.chargeState == 2) 24 else 16,
+              },
             };
-            damagePlayer(g, cDmg)
-          };
 
-          vecSet(g.enemies, @i, EnemyRecord {
-            ..en,
-            aiTimer: @nextTimer,
-            chargeState: @nextChargeState,
-            chargeDirX: @nextChargeDx,
-            chargeDirY: @nextChargeDy,
-            flashTicks: rlTickTimer(en.flashTicks),
-            kbVx: en.kbVx * 0.80,
-            kbVy: en.kbVy * 0.80,
-          })
-        },
-        None -> (),
-      }
-    };
-    i <- @i + 1
+            let vx = @moveVx + en.kbVx;
+            let vy = @moveVy + en.kbVy;
+            let rawNx = ex + vx * FIXED_DT;
+            let rawNy = ey + vy * FIXED_DT;
+            let (nx, ny) = resolveCircleVsPillars(rawNx, rawNy, en.radius);
+            let facing = atan2(dirY, dirX);
+            let _ = worldUpdateEntity(w, en.id, (e) -> Entity {
+              ..e,
+              transform: transform25d(nx, ny, 0.0, facing),
+              vel: vec3(0.0, 0.0, 0.0),
+            });
+
+            // Contact damage check vs player
+            let cdx = pPos.x - nx;
+            let cdy = pPos.y - ny;
+            let hitDist = PLAYER_RADIUS + en.radius;
+            if (cdx * cdx + cdy * cdy <= hitDist * hitDist) {
+              let cDmg = match en.kind {
+                EnemyChaser -> 14,
+                EnemyRanger -> 10,
+                EnemyCharger -> if (en.chargeState == 2) 24 else 16,
+              };
+              damagePlayer(g, cDmg)
+            };
+
+            vecSet(g.enemies, @i, EnemyRecord {
+              ..en,
+              aiTimer: @nextTimer,
+              chargeState: @nextChargeState,
+              chargeDirX: @nextChargeDx,
+              chargeDirY: @nextChargeDy,
+              flashTicks: rlTickTimer(en.flashTicks),
+              kbVx: en.kbVx * 0.80,
+              kbVy: en.kbVy * 0.80,
+            })
+          },
+          None -> (),
+        }
+      };
+      i <- @i + 1;
+      continue()
+    }
   };
 
   // Update projectiles & collisions
   let keptProj: Vec Projectile = vecNew();
   let pn = vecLen(g.projectiles);
-  let pi = cell 0;
-  while (@pi < pn) {
-    let pr = vecAt(g.projectiles, @pi);
-    let life = rlTickTimer(pr.lifeTicks);
-    if (life > 0) {
-      let nx = pr.x + pr.vx * FIXED_DT;
-      let ny = pr.y + pr.vy * FIXED_DT;
-      let outArena = abs(nx) > ARENA_HALF_W || abs(ny) > ARENA_HALF_H || pointInsideAnyPillar(nx, ny, pr.radius);
-      if (!outArena) {
-        let consumed = cell false;
-        if (pr.fromPlayer) {
-          let ei = cell 0;
-          while (@ei < vecLen(g.enemies)) {
-            let en = vecAt(g.enemies, @ei);
-            if (en.hp > 0) {
-              match worldGetEntity(w, en.id) {
-                Some(ent) -> {
-                  let dx = ent.transform.pos.x - nx;
-                  let dy = ent.transform.pos.y - ny;
-                  let rr = en.radius + pr.radius;
-                  if (dx * dx + dy * dy <= rr * rr) {
-                    consumed <- true;
-                    let nextHp = rlApplyDamage(en.hp, en.maxHp, pr.damage, 0);
-                    let vLen = sqrt(pr.vx * pr.vx + pr.vy * pr.vy);
-                    let (kx, ky) = if (vLen > 1.0e-5) (pr.vx / vLen, pr.vy / vLen) else (1.0, 0.0);
-                    vecSet(g.enemies, @ei, EnemyRecord {
-                      ..en,
-                      hp: nextHp,
-                      flashTicks: 6,
-                      kbVx: en.kbVx + kx * 4.5,
-                      kbVy: en.kbVy + ky * 4.5,
-                    });
-                    let _ = worldUpdateEntity(w, en.id, (e) -> Entity { ..e, hp: intToFloat(nextHp) });
-                    spawnBurstParticles(g, nx, ny, 0.45, rgb(0.42, 0.88, 1.0), 5, 3.6);
-                    emitSfx(g, "hit", 0.44, 1.12, nx, ny, true);
-                    break
-                  }
-                },
-                None -> (),
+  for (pi = 0) {
+    if (pi < pn) {
+      let pr = vecAt(g.projectiles, pi);
+      let life = rlTickTimer(pr.lifeTicks);
+      if (life > 0) {
+        let nx = pr.x + pr.vx * FIXED_DT;
+        let ny = pr.y + pr.vy * FIXED_DT;
+        let outArena = abs(nx) > ARENA_HALF_W || abs(ny) > ARENA_HALF_H || pointInsideAnyPillar(nx, ny, pr.radius);
+        if (!outArena) {
+          let consumed = cell false;
+          if (pr.fromPlayer) {
+            let ei = cell 0;
+            boundary loopDone {
+              for () {
+                if (@ei < vecLen(g.enemies)) {
+                  let en = vecAt(g.enemies, @ei);
+                  if (en.hp > 0) {
+                    match worldGetEntity(w, en.id) {
+                      Some(ent) -> {
+                        let dx = ent.transform.pos.x - nx;
+                        let dy = ent.transform.pos.y - ny;
+                        let rr = en.radius + pr.radius;
+                        if (dx * dx + dy * dy <= rr * rr) {
+                          consumed <- true;
+                          let nextHp = rlApplyDamage(en.hp, en.maxHp, pr.damage, 0);
+                          let vLen = sqrt(pr.vx * pr.vx + pr.vy * pr.vy);
+                          let (kx, ky) = if (vLen > 1.0e-5) (pr.vx / vLen, pr.vy / vLen) else (1.0, 0.0);
+                          vecSet(g.enemies, @ei, EnemyRecord {
+                            ..en,
+                            hp: nextHp,
+                            flashTicks: 6,
+                            kbVx: en.kbVx + kx * 4.5,
+                            kbVy: en.kbVy + ky * 4.5,
+                          });
+                          let _ = worldUpdateEntity(w, en.id, (e) -> Entity { ..e, hp: intToFloat(nextHp) });
+                          spawnBurstParticles(g, nx, ny, 0.45, rgb(0.42, 0.88, 1.0), 5, 3.6);
+                          emitSfx(g, "hit", 0.44, 1.12, nx, ny, true);
+                          exit loopDone
+                        }
+                      },
+                      None -> (),
+                    }
+                  };
+                  ei <- @ei + 1;
+                  continue()
+                }
               }
-            };
-            ei <- @ei + 1
+            }
+          } else {
+            let dx = pPos.x - nx;
+            let dy = pPos.y - ny;
+            let rr = PLAYER_RADIUS + pr.radius;
+            if (dx * dx + dy * dy <= rr * rr) {
+              consumed <- true;
+              damagePlayer(g, pr.damage)
+            }
+          };
+          if (!(@consumed)) {
+            vecPush(keptProj, Projectile { ..pr, x: nx, y: ny, lifeTicks: life })
           }
-        } else {
-          let dx = pPos.x - nx;
-          let dy = pPos.y - ny;
-          let rr = PLAYER_RADIUS + pr.radius;
-          if (dx * dx + dy * dy <= rr * rr) {
-            consumed <- true;
-            damagePlayer(g, pr.damage)
-          }
-        };
-        if (!(@consumed)) {
-          vecPush(keptProj, Projectile { ..pr, x: nx, y: ny, lifeTicks: life })
         }
-      }
-    };
-    pi <- @pi + 1
+      };
+      continue(pi + 1)
+    }
   };
   vecClear(g.projectiles);
-  let ki = cell 0;
-  while (@ki < vecLen(keptProj)) {
-    vecPush(g.projectiles, vecAt(keptProj, @ki));
-    ki <- @ki + 1
+  for (ki = 0) {
+    if (ki < vecLen(keptProj)) {
+      vecPush(g.projectiles, vecAt(keptProj, ki));
+      continue(ki + 1)
+    }
   };
 
   // Prune defeated enemies & award score/kills (coalesce same-tick death SFX to prevent clipping)
   let keptEn: Vec EnemyRecord = vecNew();
   let enN = vecLen(g.enemies);
   let diedSfxEmitted = cell false;
-  let ei2 = cell 0;
-  while (@ei2 < enN) {
-    let en = vecAt(g.enemies, @ei2);
-    if (en.hp <= 0) {
-      match worldGetEntity(w, en.id) {
-        Some(ent) -> {
-          let px = ent.transform.pos.x;
-          let py = ent.transform.pos.y;
-          let burstCol = match en.kind {
-            EnemyChaser -> rgb(0.95, 0.34, 0.36),
-            EnemyRanger -> rgb(0.96, 0.72, 0.24),
-            EnemyCharger -> rgb(0.72, 0.46, 0.98),
-          };
-          spawnBurstParticles(g, px, py, 0.5, burstCol, 14, 5.2);
-          if (!(@diedSfxEmitted)) {
-            diedSfxEmitted <- true;
-            emitSfx(g, "enemy_die", 0.56, 0.96, px, py, true)
-          }
-        },
-        None -> (),
+  for (ei2 = 0) {
+    if (ei2 < enN) {
+      let en = vecAt(g.enemies, ei2);
+      if (en.hp <= 0) {
+        match worldGetEntity(w, en.id) {
+          Some(ent) -> {
+            let px = ent.transform.pos.x;
+            let py = ent.transform.pos.y;
+            let burstCol = match en.kind {
+              EnemyChaser -> rgb(0.95, 0.34, 0.36),
+              EnemyRanger -> rgb(0.96, 0.72, 0.24),
+              EnemyCharger -> rgb(0.72, 0.46, 0.98),
+            };
+            spawnBurstParticles(g, px, py, 0.5, burstCol, 14, 5.2);
+            if (!(@diedSfxEmitted)) {
+              diedSfxEmitted <- true;
+              emitSfx(g, "enemy_die", 0.56, 0.96, px, py, true)
+            }
+          },
+          None -> (),
+        };
+        let _ = worldDespawn(w, en.id);
+        g.kills <- @(g.kills) + 1;
+        let nextCombo = @(g.combo) + 1;
+        g.combo <- nextCombo;
+        g.comboTimer <- 180;
+        let basePts = match en.kind {
+          EnemyChaser -> 100,
+          EnemyRanger -> 140,
+          EnemyCharger -> 220,
+        };
+        g.score <- @(g.score) + basePts + nextCombo * 15
+      } else {
+        vecPush(keptEn, en)
       };
-      let _ = worldDespawn(w, en.id);
-      g.kills <- @(g.kills) + 1;
-      let nextCombo = @(g.combo) + 1;
-      g.combo <- nextCombo;
-      g.comboTimer <- 180;
-      let basePts = match en.kind {
-        EnemyChaser -> 100,
-        EnemyRanger -> 140,
-        EnemyCharger -> 220,
-      };
-      g.score <- @(g.score) + basePts + nextCombo * 15
-    } else {
-      vecPush(keptEn, en)
-    };
-    ei2 <- @ei2 + 1
+      continue(ei2 + 1)
+    }
   };
   vecClear(g.enemies);
-  let ke = cell 0;
-  while (@ke < vecLen(keptEn)) {
-    vecPush(g.enemies, vecAt(keptEn, @ke));
-    ke <- @ke + 1
+  for (ke = 0) {
+    if (ke < vecLen(keptEn)) {
+      vecPush(g.enemies, vecAt(keptEn, ke));
+      continue(ke + 1)
+    }
   }
 }
 
@@ -1108,42 +1139,52 @@ def updateVisualEffects(g: RoguelikeGame): Void = {
   // Decay slashes
   let keptSl: Vec SlashArc = vecNew();
   let sn = vecLen(g.slashes);
-  let si = cell 0;
-  while (@si < sn) {
-    let s = vecAt(g.slashes, @si);
-    let nl = rlTickTimer(s.lifeTicks);
-    if (nl > 0) vecPush(keptSl, SlashArc { ..s, lifeTicks: nl });
-    si <- @si + 1
+  for (si = 0) {
+    if (si < sn) {
+      let s = vecAt(g.slashes, si);
+      let nl = rlTickTimer(s.lifeTicks);
+      if (nl > 0) vecPush(keptSl, SlashArc { ..s, lifeTicks: nl });
+      continue(si + 1)
+    }
   };
   vecClear(g.slashes);
-  let si2 = cell 0;
-  while (@si2 < vecLen(keptSl)) { vecPush(g.slashes, vecAt(keptSl, @si2)); si2 <- @si2 + 1 };
+  for (si2 = 0) {
+    if (si2 < vecLen(keptSl)) {
+      vecPush(g.slashes, vecAt(keptSl, si2));
+      continue(si2 + 1)
+    }
+  };
 
   // Decay particles
   let keptPa: Vec Particle = vecNew();
   let pn = vecLen(g.particles);
-  let pi = cell 0;
-  while (@pi < pn) {
-    let p = vecAt(g.particles, @pi);
-    let nl = rlTickTimer(p.lifeTicks);
-    if (nl > 0) {
-      let nz = maxF(0.05, p.z + p.vz * FIXED_DT);
-      vecPush(keptPa, Particle {
-        ..p,
-        x: p.x + p.vx * FIXED_DT,
-        y: p.y + p.vy * FIXED_DT,
-        z: nz,
-        vx: p.vx * 0.90,
-        vy: p.vy * 0.90,
-        vz: p.vz - 9.8 * FIXED_DT,
-        lifeTicks: nl,
-      })
-    };
-    pi <- @pi + 1
+  for (pi = 0) {
+    if (pi < pn) {
+      let p = vecAt(g.particles, pi);
+      let nl = rlTickTimer(p.lifeTicks);
+      if (nl > 0) {
+        let nz = maxF(0.05, p.z + p.vz * FIXED_DT);
+        vecPush(keptPa, Particle {
+          ..p,
+          x: p.x + p.vx * FIXED_DT,
+          y: p.y + p.vy * FIXED_DT,
+          z: nz,
+          vx: p.vx * 0.90,
+          vy: p.vy * 0.90,
+          vz: p.vz - 9.8 * FIXED_DT,
+          lifeTicks: nl,
+        })
+      };
+      continue(pi + 1)
+    }
   };
   vecClear(g.particles);
-  let pi2 = cell 0;
-  while (@pi2 < vecLen(keptPa)) { vecPush(g.particles, vecAt(keptPa, @pi2)); pi2 <- @pi2 + 1 }
+  for (pi2 = 0) {
+    if (pi2 < vecLen(keptPa)) {
+      vecPush(g.particles, vecAt(keptPa, pi2));
+      continue(pi2 + 1)
+    }
+  }
 }
 
 // ============================================================================
@@ -1159,27 +1200,30 @@ pub def roguelikeStepTick(g: RoguelikeGame, frame: InputFrame): WorldDigest = {
   // 1. Pre-scan system actions (camera toggle, debug toggle, upgrade choice, restart)
   let wantRestart = cell false;
   let curSys = cell frame.actions;
-  while (true) {
-    match @curSys {
-      Nil -> break,
-      Cons(act, rest) -> {
-        curSys <- rest;
-        if (act.isSystem && act.pressed) {
-          if (act.key == "toggle_camera") {
-            let _ = roguelikeToggleCamera(g); ()
-          } else if (act.key == "toggle_debug") {
-            let _ = roguelikeToggleDebug(g); ()
-          } else if (act.key == "choose_upgrade_0") {
-            let _ = roguelikePickUpgrade(g, 0); ()
-          } else if (act.key == "choose_upgrade_1") {
-            let _ = roguelikePickUpgrade(g, 1); ()
-          } else if (act.key == "choose_upgrade_2") {
-            let _ = roguelikePickUpgrade(g, 2); ()
-          } else if (act.key == "restart" && @(g.phase) == RL_PHASE_GAMEOVER) {
-            wantRestart <- true
+  boundary loopDone {
+    for () {
+      match @curSys {
+        Nil -> exit loopDone,
+        Cons(act, rest) -> {
+          curSys <- rest;
+          if (act.isSystem && act.pressed) {
+            if (act.key == "toggle_camera") {
+              let _ = roguelikeToggleCamera(g); ()
+            } else if (act.key == "toggle_debug") {
+              let _ = roguelikeToggleDebug(g); ()
+            } else if (act.key == "choose_upgrade_0") {
+              let _ = roguelikePickUpgrade(g, 0); ()
+            } else if (act.key == "choose_upgrade_1") {
+              let _ = roguelikePickUpgrade(g, 1); ()
+            } else if (act.key == "choose_upgrade_2") {
+              let _ = roguelikePickUpgrade(g, 2); ()
+            } else if (act.key == "restart" && @(g.phase) == RL_PHASE_GAMEOVER) {
+              wantRestart <- true
+            }
           }
-        }
-      },
+        },
+      };
+      continue()
     }
   };
 
@@ -1197,18 +1241,19 @@ pub def roguelikeStepTick(g: RoguelikeGame, frame: InputFrame): WorldDigest = {
     let trace = worldInputTrace(wNow);
     let traceAfter = vecLen(trace);
     let gameplayActionsAllowed = !rlModalOpenForPhase(@(g.phase));
-    let ti = cell traceBefore;
-    while (@ti < traceAfter) {
-      let tr = vecAt(trace, @ti);
-      let lbl = match tr.consumer {
-        ConsumerNone -> "none",
-        ConsumerModal(n) -> "modal:" + n,
-        ConsumerMenu(n) -> "menu:" + n,
-        ConsumerGameplay(_) -> "gameplay",
-        ConsumerSystem(n) -> "system:" + n,
-      };
-      g.lastConsumerLabel <- lbl;
-      ti <- @ti + 1
+    for (ti = traceBefore) {
+      if (ti < traceAfter) {
+        let tr = vecAt(trace, ti);
+        let lbl = match tr.consumer {
+          ConsumerNone -> "none",
+          ConsumerModal(n) -> "modal:" + n,
+          ConsumerMenu(n) -> "menu:" + n,
+          ConsumerGameplay(_) -> "gameplay",
+          ConsumerSystem(n) -> "system:" + n,
+        };
+        g.lastConsumerLabel <- lbl;
+        continue(ti + 1)
+      }
     };
 
     // 3. Apply gameplay actions ONLY if modal is closed (strictly aligned with who-ate-input)
@@ -1218,26 +1263,29 @@ pub def roguelikeStepTick(g: RoguelikeGame, frame: InputFrame): WorldDigest = {
     let dashReq = cell false;
     if (gameplayActionsAllowed) {
       let cur = cell frame.actions;
-      while (true) {
-        match @cur {
-          Nil -> break,
-          Cons(act, rest) -> {
-            cur <- rest;
-            if (!act.isSystem) {
-              if (act.key == "move") {
-                g.moveX <- scrubFloat(act.dx, 0.0);
-                g.moveY <- scrubFloat(act.dy, 0.0)
-              } else if (act.key == "attack" && act.pressed) {
-                attackReq <- true;
-                if (act.dx * act.dx + act.dy * act.dy > 1.0e-5) {
-                  attackDx <- act.dx;
-                  attackDy <- act.dy
+      boundary loopDone {
+        for () {
+          match @cur {
+            Nil -> exit loopDone,
+            Cons(act, rest) -> {
+              cur <- rest;
+              if (!act.isSystem) {
+                if (act.key == "move") {
+                  g.moveX <- scrubFloat(act.dx, 0.0);
+                  g.moveY <- scrubFloat(act.dy, 0.0)
+                } else if (act.key == "attack" && act.pressed) {
+                  attackReq <- true;
+                  if (act.dx * act.dx + act.dy * act.dy > 1.0e-5) {
+                    attackDx <- act.dx;
+                    attackDy <- act.dy
+                  }
+                } else if (act.key == "dash" && act.pressed) {
+                  dashReq <- true
                 }
-              } else if (act.key == "dash" && act.pressed) {
-                dashReq <- true
               }
-            }
-          },
+            },
+          };
+          continue()
         }
       }
     } else {
@@ -1323,13 +1371,16 @@ pub def roguelikeStepTick(g: RoguelikeGame, frame: InputFrame): WorldDigest = {
 pub def roguelikeReplayFrames(seed: Int, frames: List InputFrame): WorldDigest = {
   let g = roguelikeNewHeadless(seed);
   let cur = cell frames;
-  while (true) {
-    match @cur {
-      Nil -> break,
-      Cons(f, rest) -> {
-        let _ = roguelikeStepTick(g, f);
-        cur <- rest
-      },
+  boundary loopDone {
+    for () {
+      match @cur {
+        Nil -> exit loopDone,
+        Cons(f, rest) -> {
+          let _ = roguelikeStepTick(g, f);
+          cur <- rest
+        },
+      };
+      continue()
     }
   };
   roguelikeDigest(g)
@@ -1365,10 +1416,11 @@ pub def roguelikeHudSnapshot(g: RoguelikeGame, fpsInt: Int): HudSnapshot = {
     else if (@(g.phase) == RL_PHASE_GAMEOVER) HudGameOver
     else HudPlaying;
   let cards: Cell (List HudUpgradeCard) = cell Nil;
-  let i = cell (vecLen(g.upgradeChoices) - 1);
-  while (@i >= 0) {
-    cards <- Cons(upgradeCardFor(@i, vecAt(g.upgradeChoices, @i)), @cards);
-    i <- @i - 1
+  for (i = (vecLen(g.upgradeChoices) - 1)) {
+    if (i >= 0) {
+      cards <- Cons(upgradeCardFor(i, vecAt(g.upgradeChoices, i)), @cards);
+      continue(i - 1)
+    }
   };
   let dig = roguelikeDigest(g);
   let digPref = if (strLen(dig.combinedHash) >= 10) strSlice(dig.combinedHash, 0, 10) else dig.combinedHash;
@@ -1408,17 +1460,20 @@ pub def roguelikeHudSnapshot(g: RoguelikeGame, fpsInt: Int): HudSnapshot = {
 
 def findEnemyFlashAndTelegraph(g: RoguelikeGame, id: EntityId): (Float, Float) = {
   let n = vecLen(g.enemies);
-  let i = cell 0;
   let out = cell (0.0, 0.0);
-  while (@i < n) {
-    let e = vecAt(g.enemies, @i);
-    if (e.id == id) {
-      let fl = if (e.flashTicks > 0) 1.0 else 0.0;
-      let tel = if (e.chargeState == 1) 1.0 else if (e.chargeState == 2) 0.55 else 0.0;
-      out <- (fl, tel);
-      break
-    };
-    i <- @i + 1
+  boundary loopDone {
+    for (i = 0) {
+      if (i < n) {
+        let e = vecAt(g.enemies, i);
+        if (e.id == id) {
+          let fl = if (e.flashTicks > 0) 1.0 else 0.0;
+          let tel = if (e.chargeState == 1) 1.0 else if (e.chargeState == 2) 0.55 else 0.0;
+          out <- (fl, tel);
+          exit loopDone
+        };
+        continue(i + 1)
+      }
+    }
   };
   @out
 }
@@ -1441,99 +1496,100 @@ pub def roguelikeGpuPacket(g: RoguelikeGame): GpuFramePacket = {
   // 1. Entities from authoritative sorted World table
   let ents = worldEntitiesSorted(w);
   let n = vecLen(ents);
-  let i = cell 0;
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    let px = e.transform.pos.x;
-    let py = e.transform.pos.y;
-    let yaw = atan2(e.transform.rot.z, e.transform.rot.w) * 2.0;
-    if (e.tag == "pillar") {
-      vecPush(instances, GpuInstance {
-        mesh: GpuMeshBox,
-        pos: vec3(px, 0.95, -py),
-        rotY: 0.0,
-        scale: vec3(1.7, 1.9, 1.7),
-        color: rgb(0.24, 0.28, 0.35),
-        emissive: 0.0,
-        alpha: 1.0,
-      });
-      vecPush(shadows, GpuInstance {
-        mesh: GpuMeshShadowDisc,
-        pos: vec3(px, 0.015, -py),
-        rotY: 0.0,
-        scale: vec3(2.3, 0.02, 2.3),
-        color: rgb(0.02, 0.03, 0.05),
-        emissive: 0.0,
-        alpha: 0.45,
-      })
-    } else if (e.tag == "player") {
-      let fl = @(g.playerFlashTicks) > 0;
-      let inv = @(g.invulnTicks) > 0 && ((tick & 2) == 0);
-      let baseCol = if (fl) rgb(1.0, 0.85, 0.85)
-        else if (inv) rgb(0.62, 0.92, 1.0)
-        else rgb(0.20, 0.72, 0.98);
-      let hover = if (@(g.dashActiveTicks) > 0) 0.22 else 0.06 + sin(intToFloat(tick) * 0.14) * 0.04;
-      vecPush(instances, GpuInstance {
-        mesh: GpuMeshCylinder,
-        pos: vec3(px, 0.62 + hover, -py),
-        rotY: yaw,
-        scale: vec3(0.95, 1.25, 0.95),
-        color: baseCol,
-        emissive: if (fl || inv) 0.65 else 0.12,
-        alpha: 1.0,
-      });
-      // Aim indicator crystal in front of player
-      vecPush(instances, GpuInstance {
-        mesh: GpuMeshDiamond,
-        pos: vec3(px + @(g.aimX) * 0.78, 0.72 + hover, -(py + @(g.aimY) * 0.78)),
-        rotY: yaw,
-        scale: vec3(0.26, 0.26, 0.26),
-        color: rgb(0.92, 0.98, 1.0),
-        emissive: 0.75,
-        alpha: 1.0,
-      });
-      vecPush(shadows, GpuInstance {
-        mesh: GpuMeshShadowDisc,
-        pos: vec3(px, 0.02, -py),
-        rotY: 0.0,
-        scale: vec3(1.25, 0.02, 1.25),
-        color: rgb(0.02, 0.03, 0.05),
-        emissive: 0.0,
-        alpha: 0.48,
-      })
-    } else {
-      let (fl, tel) = findEnemyFlashAndTelegraph(g, e.id);
-      let (meshK, sx, sy, baseCol) = if (e.tag == "enemy_chaser") {
-        (GpuMeshBox, 0.92, 1.05, rgb(0.92, 0.26, 0.30))
-      } else if (e.tag == "enemy_ranger") {
-        (GpuMeshDiamond, 0.95, 1.25, rgb(0.96, 0.68, 0.18))
+  for (i = 0) {
+    if (i < n) {
+      let e = vecAt(ents, i);
+      let px = e.transform.pos.x;
+      let py = e.transform.pos.y;
+      let yaw = atan2(e.transform.rot.z, e.transform.rot.w) * 2.0;
+      if (e.tag == "pillar") {
+        vecPush(instances, GpuInstance {
+          mesh: GpuMeshBox,
+          pos: vec3(px, 0.95, -py),
+          rotY: 0.0,
+          scale: vec3(1.7, 1.9, 1.7),
+          color: rgb(0.24, 0.28, 0.35),
+          emissive: 0.0,
+          alpha: 1.0,
+        });
+        vecPush(shadows, GpuInstance {
+          mesh: GpuMeshShadowDisc,
+          pos: vec3(px, 0.015, -py),
+          rotY: 0.0,
+          scale: vec3(2.3, 0.02, 2.3),
+          color: rgb(0.02, 0.03, 0.05),
+          emissive: 0.0,
+          alpha: 0.45,
+        })
+      } else if (e.tag == "player") {
+        let fl = @(g.playerFlashTicks) > 0;
+        let inv = @(g.invulnTicks) > 0 && ((tick & 2) == 0);
+        let baseCol = if (fl) rgb(1.0, 0.85, 0.85)
+          else if (inv) rgb(0.62, 0.92, 1.0)
+          else rgb(0.20, 0.72, 0.98);
+        let hover = if (@(g.dashActiveTicks) > 0) 0.22 else 0.06 + sin(intToFloat(tick) * 0.14) * 0.04;
+        vecPush(instances, GpuInstance {
+          mesh: GpuMeshCylinder,
+          pos: vec3(px, 0.62 + hover, -py),
+          rotY: yaw,
+          scale: vec3(0.95, 1.25, 0.95),
+          color: baseCol,
+          emissive: if (fl || inv) 0.65 else 0.12,
+          alpha: 1.0,
+        });
+        // Aim indicator crystal in front of player
+        vecPush(instances, GpuInstance {
+          mesh: GpuMeshDiamond,
+          pos: vec3(px + @(g.aimX) * 0.78, 0.72 + hover, -(py + @(g.aimY) * 0.78)),
+          rotY: yaw,
+          scale: vec3(0.26, 0.26, 0.26),
+          color: rgb(0.92, 0.98, 1.0),
+          emissive: 0.75,
+          alpha: 1.0,
+        });
+        vecPush(shadows, GpuInstance {
+          mesh: GpuMeshShadowDisc,
+          pos: vec3(px, 0.02, -py),
+          rotY: 0.0,
+          scale: vec3(1.25, 0.02, 1.25),
+          color: rgb(0.02, 0.03, 0.05),
+          emissive: 0.0,
+          alpha: 0.48,
+        })
       } else {
-        (GpuMeshCylinder, 1.24, 1.48, rgb(0.66, 0.36, 0.96))
+        let (fl, tel) = findEnemyFlashAndTelegraph(g, e.id);
+        let (meshK, sx, sy, baseCol) = if (e.tag == "enemy_chaser") {
+          (GpuMeshBox, 0.92, 1.05, rgb(0.92, 0.26, 0.30))
+        } else if (e.tag == "enemy_ranger") {
+          (GpuMeshDiamond, 0.95, 1.25, rgb(0.96, 0.68, 0.18))
+        } else {
+          (GpuMeshCylinder, 1.24, 1.48, rgb(0.66, 0.36, 0.96))
+        };
+        let col = if (fl > 0.5) rgb(1.0, 0.97, 0.94)
+          else if (tel > 0.8) rgb(1.0, 0.45, 0.95)
+          else baseCol;
+        let bob = sin(intToFloat(tick + e.id.slot * 7) * 0.15) * 0.06;
+        vecPush(instances, GpuInstance {
+          mesh: meshK,
+          pos: vec3(px, sy * 0.5 + 0.05 + bob, -py),
+          rotY: yaw,
+          scale: vec3(sx, sy, sx),
+          color: col,
+          emissive: maxF(fl * 0.85, tel * 0.65),
+          alpha: 1.0,
+        });
+        vecPush(shadows, GpuInstance {
+          mesh: GpuMeshShadowDisc,
+          pos: vec3(px, 0.02, -py),
+          rotY: 0.0,
+          scale: vec3(sx * 1.35, 0.02, sx * 1.35),
+          color: rgb(0.02, 0.03, 0.05),
+          emissive: 0.0,
+          alpha: 0.44,
+        })
       };
-      let col = if (fl > 0.5) rgb(1.0, 0.97, 0.94)
-        else if (tel > 0.8) rgb(1.0, 0.45, 0.95)
-        else baseCol;
-      let bob = sin(intToFloat(tick + e.id.slot * 7) * 0.15) * 0.06;
-      vecPush(instances, GpuInstance {
-        mesh: meshK,
-        pos: vec3(px, sy * 0.5 + 0.05 + bob, -py),
-        rotY: yaw,
-        scale: vec3(sx, sy, sx),
-        color: col,
-        emissive: maxF(fl * 0.85, tel * 0.65),
-        alpha: 1.0,
-      });
-      vecPush(shadows, GpuInstance {
-        mesh: GpuMeshShadowDisc,
-        pos: vec3(px, 0.02, -py),
-        rotY: 0.0,
-        scale: vec3(sx * 1.35, 0.02, sx * 1.35),
-        color: rgb(0.02, 0.03, 0.05),
-        emissive: 0.0,
-        alpha: 0.44,
-      })
-    };
-    i <- @i + 1
+      continue(i + 1)
+    }
   };
 
   // 2. Arena perimeter low rail walls (visual clarity of bounds)
@@ -1545,57 +1601,60 @@ pub def roguelikeGpuPacket(g: RoguelikeGame): GpuFramePacket = {
 
   // 3. Projectiles
   let pn = vecLen(g.projectiles);
-  let pi = cell 0;
-  while (@pi < pn) {
-    let pr = vecAt(g.projectiles, @pi);
-    let pCol = if (pr.fromPlayer) rgb(0.36, 0.90, 1.0) else rgb(1.0, 0.36, 0.32);
-    vecPush(vfx, GpuInstance {
-      mesh: GpuMeshSphere,
-      pos: vec3(pr.x, 0.62, -pr.y),
-      rotY: 0.0,
-      scale: vec3(pr.radius * 2.1, pr.radius * 2.1, pr.radius * 2.1),
-      color: pCol,
-      emissive: 0.92,
-      alpha: 1.0,
-    });
-    pi <- @pi + 1
+  for (pi = 0) {
+    if (pi < pn) {
+      let pr = vecAt(g.projectiles, pi);
+      let pCol = if (pr.fromPlayer) rgb(0.36, 0.90, 1.0) else rgb(1.0, 0.36, 0.32);
+      vecPush(vfx, GpuInstance {
+        mesh: GpuMeshSphere,
+        pos: vec3(pr.x, 0.62, -pr.y),
+        rotY: 0.0,
+        scale: vec3(pr.radius * 2.1, pr.radius * 2.1, pr.radius * 2.1),
+        color: pCol,
+        emissive: 0.92,
+        alpha: 1.0,
+      });
+      continue(pi + 1)
+    }
   };
 
   // 4. Melee Slash Arcs
   let sn = vecLen(g.slashes);
-  let si = cell 0;
-  while (@si < sn) {
-    let s = vecAt(g.slashes, @si);
-    let tNorm = intToFloat(s.lifeTicks) / intToFloat(if (s.maxLife > 0) s.maxLife else 1);
-    vecPush(vfx, GpuInstance {
-      mesh: GpuMeshSlashArc,
-      pos: vec3(s.x, 0.58, -s.y),
-      rotY: -s.angle,
-      scale: vec3(s.radius, 0.14, s.radius),
-      color: rgb(0.68, 0.94, 1.0),
-      emissive: 1.0,
-      alpha: clampFloat(tNorm * 0.95, 0.15, 0.95),
-    });
-    si <- @si + 1
+  for (si = 0) {
+    if (si < sn) {
+      let s = vecAt(g.slashes, si);
+      let tNorm = intToFloat(s.lifeTicks) / intToFloat(if (s.maxLife > 0) s.maxLife else 1);
+      vecPush(vfx, GpuInstance {
+        mesh: GpuMeshSlashArc,
+        pos: vec3(s.x, 0.58, -s.y),
+        rotY: -s.angle,
+        scale: vec3(s.radius, 0.14, s.radius),
+        color: rgb(0.68, 0.94, 1.0),
+        emissive: 1.0,
+        alpha: clampFloat(tNorm * 0.95, 0.15, 0.95),
+      });
+      continue(si + 1)
+    }
   };
 
   // 5. Particles
   let pan = vecLen(g.particles);
-  let pai = cell 0;
-  while (@pai < pan) {
-    let pa = vecAt(g.particles, @pai);
-    let tNorm = intToFloat(pa.lifeTicks) / intToFloat(if (pa.maxLife > 0) pa.maxLife else 1);
-    let sz = pa.size * (0.4 + 0.8 * tNorm);
-    vecPush(vfx, GpuInstance {
-      mesh: GpuMeshDiamond,
-      pos: vec3(pa.x, pa.z, -pa.y),
-      rotY: intToFloat(tick) * 0.2,
-      scale: vec3(sz * 2.0, sz * 2.0, sz * 2.0),
-      color: pa.color,
-      emissive: 0.95,
-      alpha: clampFloat(tNorm, 0.1, 1.0),
-    });
-    pai <- @pai + 1
+  for (pai = 0) {
+    if (pai < pan) {
+      let pa = vecAt(g.particles, pai);
+      let tNorm = intToFloat(pa.lifeTicks) / intToFloat(if (pa.maxLife > 0) pa.maxLife else 1);
+      let sz = pa.size * (0.4 + 0.8 * tNorm);
+      vecPush(vfx, GpuInstance {
+        mesh: GpuMeshDiamond,
+        pos: vec3(pa.x, pa.z, -pa.y),
+        rotY: intToFloat(tick) * 0.2,
+        scale: vec3(sz * 2.0, sz * 2.0, sz * 2.0),
+        color: pa.color,
+        emissive: 0.95,
+        alpha: clampFloat(tNorm, 0.1, 1.0),
+      });
+      continue(pai + 1)
+    }
   };
 
   let _ = clampGpuInstanceCount(vecLen(instances), 4096);
@@ -1621,53 +1680,55 @@ pub def roguelikeRenderSoftwarePng(g: RoguelikeGame, width: Int, height: Int): R
   let ents = worldEntitiesSorted(w);
   let items: Vec RenderItem = vecNew();
   let n = vecLen(ents);
-  let i = cell 0;
-  while (@i < n) {
-    let e = vecAt(ents, @i);
-    let (col, acc, kind, elev) = if (e.tag == "player") {
-      (rgb(0.20, 0.72, 0.98), rgb(0.95, 0.99, 1.0), DrawSpriteCircle { radius: PLAYER_RADIUS }, 0.45)
-    } else if (e.tag == "enemy_chaser") {
-      (rgb(0.92, 0.26, 0.30), rgb(1.0, 0.90, 0.90), DrawSpriteRect { halfW: 0.48, halfH: 0.48 }, 0.45)
-    } else if (e.tag == "enemy_ranger") {
-      (rgb(0.96, 0.68, 0.18), rgb(1.0, 0.96, 0.84), DrawSpriteCircle { radius: 0.48 }, 0.55)
-    } else if (e.tag == "enemy_charger") {
-      (rgb(0.66, 0.36, 0.96), rgb(0.95, 0.88, 1.0), DrawSpriteRect { halfW: 0.62, halfH: 0.62 }, 0.65)
-    } else {
-      (rgb(0.32, 0.38, 0.46), rgb(0.66, 0.72, 0.80), DrawSpriteRect { halfW: 0.85, halfH: 0.85 }, 0.85)
-    };
-    vecPush(items, RenderItem {
-      entityId: e.id,
-      tag: e.tag,
-      layer: e.layer,
-      transform: Transform { ..e.transform, pos: vec3(e.transform.pos.x, e.transform.pos.y, elev) },
-      kind: kind,
-      color: col,
-      accent: acc,
-      hpRatio: clampFloat(e.hp / 100.0, 0.0, 1.0),
-      skeleton: None,
-      animClip: None,
-    });
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let e = vecAt(ents, i);
+      let (col, acc, kind, elev) = if (e.tag == "player") {
+        (rgb(0.20, 0.72, 0.98), rgb(0.95, 0.99, 1.0), DrawSpriteCircle { radius: PLAYER_RADIUS }, 0.45)
+      } else if (e.tag == "enemy_chaser") {
+        (rgb(0.92, 0.26, 0.30), rgb(1.0, 0.90, 0.90), DrawSpriteRect { halfW: 0.48, halfH: 0.48 }, 0.45)
+      } else if (e.tag == "enemy_ranger") {
+        (rgb(0.96, 0.68, 0.18), rgb(1.0, 0.96, 0.84), DrawSpriteCircle { radius: 0.48 }, 0.55)
+      } else if (e.tag == "enemy_charger") {
+        (rgb(0.66, 0.36, 0.96), rgb(0.95, 0.88, 1.0), DrawSpriteRect { halfW: 0.62, halfH: 0.62 }, 0.65)
+      } else {
+        (rgb(0.32, 0.38, 0.46), rgb(0.66, 0.72, 0.80), DrawSpriteRect { halfW: 0.85, halfH: 0.85 }, 0.85)
+      };
+      vecPush(items, RenderItem {
+        entityId: e.id,
+        tag: e.tag,
+        layer: e.layer,
+        transform: Transform { ..e.transform, pos: vec3(e.transform.pos.x, e.transform.pos.y, elev) },
+        kind: kind,
+        color: col,
+        accent: acc,
+        hpRatio: clampFloat(e.hp / 100.0, 0.0, 1.0),
+        skeleton: None,
+        animClip: None,
+      });
+      continue(i + 1)
+    }
   };
   // Add projectiles & slashes as read-only visual items so `/frame.png` captures live combat!
   let pn = vecLen(g.projectiles);
-  let pi = cell 0;
-  while (@pi < pn) {
-    let pr = vecAt(g.projectiles, @pi);
-    let pCol = if (pr.fromPlayer) rgb(0.38, 0.92, 1.0) else rgb(1.0, 0.38, 0.34);
-    vecPush(items, RenderItem {
-      entityId: @(g.playerId),
-      tag: "projectile",
-      layer: 3,
-      transform: transform25d(pr.x, pr.y, 0.55, 0.0),
-      kind: DrawSpriteCircle { radius: pr.radius },
-      color: pCol,
-      accent: rgb(1.0, 1.0, 1.0),
-      hpRatio: 1.0,
-      skeleton: None,
-      animClip: None,
-    });
-    pi <- @pi + 1
+  for (pi = 0) {
+    if (pi < pn) {
+      let pr = vecAt(g.projectiles, pi);
+      let pCol = if (pr.fromPlayer) rgb(0.38, 0.92, 1.0) else rgb(1.0, 0.38, 0.34);
+      vecPush(items, RenderItem {
+        entityId: @(g.playerId),
+        tag: "projectile",
+        layer: 3,
+        transform: transform25d(pr.x, pr.y, 0.55, 0.0),
+        kind: DrawSpriteCircle { radius: pr.radius },
+        color: pCol,
+        accent: rgb(1.0, 1.0, 1.0),
+        hpRatio: 1.0,
+        skeleton: None,
+        animClip: None,
+      });
+      continue(pi + 1)
+    }
   };
   let scene = RenderScene {
     tick: worldTick(w),
@@ -1704,23 +1765,24 @@ pub def roguelikeBotDecideFrame(g: RoguelikeGame): InputFrame = {
     let bestDx = cell 1.0;
     let bestDy = cell 0.0;
     let n = vecLen(g.enemies);
-    let i = cell 0;
-    while (@i < n) {
-      let en = vecAt(g.enemies, @i);
-      match worldGetEntity(w, en.id) {
-        Some(ent) -> {
-          let dx = ent.transform.pos.x - pPos.x;
-          let dy = ent.transform.pos.y - pPos.y;
-          let d = sqrt(dx * dx + dy * dy);
-          if (d < @bestDist) {
-            bestDist <- d;
-            bestDx <- dx;
-            bestDy <- dy
-          }
-        },
-        None -> (),
-      };
-      i <- @i + 1
+    for (i = 0) {
+      if (i < n) {
+        let en = vecAt(g.enemies, i);
+        match worldGetEntity(w, en.id) {
+          Some(ent) -> {
+            let dx = ent.transform.pos.x - pPos.x;
+            let dy = ent.transform.pos.y - pPos.y;
+            let d = sqrt(dx * dx + dy * dy);
+            if (d < @bestDist) {
+              bestDist <- d;
+              bestDx <- dx;
+              bestDy <- dy
+            }
+          },
+          None -> (),
+        };
+        continue(i + 1)
+      }
     };
     let (ax, ay) = if (@bestDist > 1.0e-4 && @bestDist < 1.0e8) {
       (@bestDx / @bestDist, @bestDy / @bestDist)
@@ -1730,18 +1792,21 @@ pub def roguelikeBotDecideFrame(g: RoguelikeGame): InputFrame = {
 
     // Check nearby enemy projectile threat for reactive dash
     let threatNear = cell false;
-    let pi = cell 0;
-    while (@pi < vecLen(g.projectiles)) {
-      let pr = vecAt(g.projectiles, @pi);
-      if (!pr.fromPlayer) {
-        let dx = pr.x - pPos.x;
-        let dy = pr.y - pPos.y;
-        if (dx * dx + dy * dy < 3.6) {
-          threatNear <- true;
-          break
+    boundary loopDone {
+      for (pi = 0) {
+        if (pi < vecLen(g.projectiles)) {
+          let pr = vecAt(g.projectiles, pi);
+          if (!pr.fromPlayer) {
+            let dx = pr.x - pPos.x;
+            let dy = pr.y - pPos.y;
+            if (dx * dx + dy * dy < 3.6) {
+              threatNear <- true;
+              exit loopDone
+            }
+          };
+          continue(pi + 1)
         }
-      };
-      pi <- @pi + 1
+      }
     };
 
     // Tactical movement: approach if far, kite/strafe if in slash range, steer away from walls
